@@ -66,9 +66,9 @@ data class ChromaUiState(
     val palettes: List<ColorPalette> = BuiltInPalettes.all,
     val activePaletteId: String = "studio",
     val loupe: LoupeState = LoupeState(),
-    val brushSettings: BrushSettings = BuiltInPresets.brushPresets.first().settings,
+    val brushSettings: BrushSettings = BuiltInPresets.brushPresets.first { it.id == "ink" }.settings,
     val eraserSettings: BrushSettings = BuiltInPresets.eraserPresets.first().settings,
-    val activeBrushPresetId: String = "smooth_inking",
+    val activeBrushPresetId: String = "ink",
     val activeEraserPresetId: String = "eraser_smooth",
     val customPresets: List<BrushPreset> = emptyList(),
     val canvasWidth: Int = 1080,
@@ -823,7 +823,7 @@ class CanvasViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun adjustBrushSize(delta: Float) {
-        updateActiveBrushSettings { s -> s.copy(size = (s.size + delta).coerceIn(2f, 220f)) }
+        updateActiveBrushSettings { s -> s.copy(size = (s.size + delta).coerceIn(2f, 260f)) }
     }
 
     fun adjustBrushOpacity(delta: Float) {
@@ -883,20 +883,30 @@ class CanvasViewModel(application: Application) : AndroidViewModel(application) 
             isEraser = isEraser,
             tipShape = s.tipShape.id,
             size = s.size,
+            scaleWithZoom = s.scaleWithZoom,
             flow = s.flow,
             opacity = s.opacity,
             spacing = s.spacing,
             hardness = s.hardness,
+            roundness = s.roundness,
             stabilization = s.stabilization,
             pressureMode = s.pressureMode.id,
+            grainMode = s.grainMode.id,
+            grainStrength = s.grainStrength,
+            grainScale = s.grainScale,
+            taper = s.taper,
+            velocityDynamics = s.velocityDynamics,
+            scatter = s.scatter,
+            sizeJitter = s.sizeJitter,
+            angleJitter = s.angleJitter,
+            colorJitter = s.colorJitter,
+            followDirection = s.followDirection,
             wetMixEnabled = s.wetMixEnabled,
             wetMixStrength = s.wetMixStrength,
             wetViscosity = s.wetViscosity,
             pigmentDiffusion = s.pigmentDiffusion,
-            scatter = s.scatter,
-            sizeJitter = s.sizeJitter,
-            angleJitter = s.angleJitter,
-            followDirection = s.followDirection,
+            wetEdge = s.wetEdge,
+            impasto = s.impasto,
         )
         requestRender()
     }

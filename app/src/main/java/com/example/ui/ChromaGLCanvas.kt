@@ -137,6 +137,7 @@ fun ChromaGLCanvas(
                             p,
                             stylusAxisValue(event, MotionEvent.AXIS_TILT, 0),
                             stylusAxisValue(event, MotionEvent.AXIS_ORIENTATION, 0),
+                            event.eventTime,
                         )
                         requestRender()
                     }
@@ -234,6 +235,7 @@ fun ChromaGLCanvas(
                                         hp,
                                         historicalStylusAxisValue(event, MotionEvent.AXIS_TILT, 0, h),
                                         historicalStylusAxisValue(event, MotionEvent.AXIS_ORIENTATION, 0, h),
+                                        event.getHistoricalEventTime(h),
                                     )
                                 }
                                 val p = normalizePressure(event, 0)
@@ -243,6 +245,7 @@ fun ChromaGLCanvas(
                                     p,
                                     stylusAxisValue(event, MotionEvent.AXIS_TILT, 0),
                                     stylusAxisValue(event, MotionEvent.AXIS_ORIENTATION, 0),
+                                    event.eventTime,
                                 )
                                 requestRender()
                             }

@@ -81,11 +81,11 @@ public:
     void setEraserParams(const BrushParams& params);
     void setBackground(bool transparent, float r, float g, float b);
 
-    // Touch input (screen top-left coordinates, with stylus tilt & orientation)
+    // Touch input (screen top-left coordinates, with stylus tilt, orientation & event time)
     void pointerDown(float screenX, float screenY, float pressure,
-                     float tilt = 0.0f, float orientation = 0.0f);
+                     float tilt = 0.0f, float orientation = 0.0f, int64_t timeMs = 0);
     void pointerMove(float screenX, float screenY, float pressure,
-                     float tilt = 0.0f, float orientation = 0.0f);
+                     float tilt = 0.0f, float orientation = 0.0f, int64_t timeMs = 0);
     void pointerUp(float screenX, float screenY);
     void pointerCancel();
     void beginTempEyedropper(float screenX, float screenY);
@@ -206,7 +206,9 @@ private:
 
     void markDirtyTiles(int topLeftMinX, int topLeftMinY, int topLeftMaxX, int topLeftMaxY);
     void flushCommands();
+    BrushParams effectiveBrushParams(const BrushParams& p) const;
     void compositeStrokeToLayer(Layer* layer, int mode, float opacity,
+                                float wetEdge, float impasto,
                                 int minX, int minY, int maxX, int maxY);
     void executeDrawStamps(const std::vector<StampPoint>& stamps, bool isEraser);
     void finalizeStrokeUndo();
@@ -223,8 +225,8 @@ private:
     void refreshLayerThumbnails();
     void publishStateSnapshot();
 
-    void handleStrokeDown(float sx, float sy, float pressure, float tilt, float orientation);
-    void handleStrokeMove(float sx, float sy, float pressure, float tilt, float orientation);
+    void handleStrokeDown(float sx, float sy, float pressure, float tilt, float orientation, int64_t timeMs);
+    void handleStrokeMove(float sx, float sy, float pressure, float tilt, float orientation, int64_t timeMs);
     void handleStrokeUp(float sx, float sy);
     void handleStrokeCancel();
 
@@ -342,6 +344,8 @@ private:
     int m_dirtyMaxY = 0;
     OKLab m_carryOklab{};
     float m_carryAlpha = 0.0f;
+    float m_lastWetSampleX = -10000.0f;
+    float m_lastWetSampleY = -10000.0f;
 
     // Viewport transform
     float m_zoom = 1.0f;

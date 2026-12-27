@@ -13,41 +13,71 @@
 namespace chroma {
 
 ChromaEngine::ChromaEngine() {
-    m_brushParams.tipShape = TipShape::HardRound;
+    m_brushParams.tipShape = TipShape::Round;
     m_brushParams.size = 18.0f;
+    m_brushParams.scaleWithZoom = true;
     m_brushParams.flow = 0.90f;
     m_brushParams.opacity = 1.0f;
     m_brushParams.spacing = 0.025f;
     m_brushParams.hardness = 0.92f;
+    m_brushParams.roundness = 1.0f;
     m_brushParams.stabilization = 0.55f;
     m_brushParams.pressureMode = PressureMode::SizeOnly;
+    m_brushParams.grainMode = GrainMode::Paper;
+    m_brushParams.grainStrength = 0.0f;
+    m_brushParams.grainScale = 1.0f;
+    m_brushParams.taper = 0.55f;
+    m_brushParams.velocityDynamics = -0.35f;
+    m_brushParams.scatter = 0.0f;
+    m_brushParams.sizeJitter = 0.0f;
+    m_brushParams.angleJitter = 0.0f;
+    m_brushParams.colorJitter = 0.0f;
+    m_brushParams.followDirection = false;
     m_brushParams.wetMixEnabled = false;
     m_brushParams.wetMixStrength = 0.0f;
     m_brushParams.wetViscosity = 0.45f;
     m_brushParams.pigmentDiffusion = 0.35f;
-    m_brushParams.scatter = 0.0f;
-    m_brushParams.sizeJitter = 0.0f;
-    m_brushParams.angleJitter = 0.0f;
-    m_brushParams.followDirection = false;
+    m_brushParams.wetEdge = 0.0f;
+    m_brushParams.impasto = 0.0f;
 
-    m_eraserParams.tipShape = TipShape::HardRound;
+    m_eraserParams.tipShape = TipShape::Round;
     m_eraserParams.size = 36.0f;
+    m_eraserParams.scaleWithZoom = true;
     m_eraserParams.flow = 0.95f;
     m_eraserParams.opacity = 1.0f;
     m_eraserParams.spacing = 0.03f;
     m_eraserParams.hardness = 0.90f;
+    m_eraserParams.roundness = 1.0f;
     m_eraserParams.stabilization = 0.40f;
     m_eraserParams.pressureMode = PressureMode::SizeOnly;
+    m_eraserParams.grainMode = GrainMode::Paper;
+    m_eraserParams.grainStrength = 0.0f;
+    m_eraserParams.grainScale = 1.0f;
+    m_eraserParams.taper = 0.0f;
+    m_eraserParams.velocityDynamics = 0.0f;
+    m_eraserParams.scatter = 0.0f;
+    m_eraserParams.sizeJitter = 0.0f;
+    m_eraserParams.angleJitter = 0.0f;
+    m_eraserParams.colorJitter = 0.0f;
+    m_eraserParams.followDirection = false;
     m_eraserParams.wetMixEnabled = false;
     m_eraserParams.wetMixStrength = 0.0f;
     m_eraserParams.wetViscosity = 0.45f;
     m_eraserParams.pigmentDiffusion = 0.35f;
-    m_eraserParams.scatter = 0.0f;
-    m_eraserParams.sizeJitter = 0.0f;
-    m_eraserParams.angleJitter = 0.0f;
-    m_eraserParams.followDirection = false;
+    m_eraserParams.wetEdge = 0.0f;
+    m_eraserParams.impasto = 0.0f;
 
     m_brushOklab = srgbToOklab(m_brushColor);
+}
+
+BrushParams ChromaEngine::effectiveBrushParams(const BrushParams& p) const {
+    BrushParams eff = p;
+    if (p.scaleWithZoom) {
+        eff.size = std::clamp(p.size / std::max(0.15f, m_zoom), 1.5f, 420.0f);
+    } else {
+        eff.size = std::clamp(p.size, 1.5f, 420.0f);
+    }
+    return eff;
 }
 
 ChromaEngine::~ChromaEngine() = default;
@@ -396,7 +426,9 @@ void ChromaEngine::renderCursorOverlay() {
     if (m_tool != ToolType::Brush && m_tool != ToolType::Eraser) return;
 
     const BrushParams& p = (m_tool == ToolType::Eraser) ? m_eraserParams : m_brushParams;
-    float radiusScreen = std::max(3.0f, p.size * 0.5f * m_zoom);
+    float radiusScreen = p.scaleWithZoom
+        ? std::max(3.0f, p.size * 0.5f)
+        : std::max(3.0f, p.size * 0.5f * m_zoom);
 
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -536,6 +568,7 @@ void ChromaEngine::onDrawFrame() {
 }
 
 void ChromaEngine::compositeStrokeToLayer(Layer* layer, int mode, float opacity,
+                                          float wetEdge, float impasto,
                                           int minX, int minY, int maxX, int maxY) {
     int x0 = std::clamp(minX, 0, m_canvasW - 1);
     int x1 = std::clamp(maxX, 0, m_canvasW - 1);
@@ -560,7 +593,11 @@ void ChromaEngine::compositeStrokeToLayer(Layer* layer, int mode, float opacity,
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, m_strokeTex);
     glUniform1i(glGetUniformLocation(m_progStrokeComposite, "uStrokeTex"), 1);
+    glUniform2f(glGetUniformLocation(m_progStrokeComposite, "uCanvasSize"),
+                static_cast<float>(m_canvasW), static_cast<float>(m_canvasH));
     glUniform1f(glGetUniformLocation(m_progStrokeComposite, "uOpacity"), std::clamp(opacity, 0.0f, 1.0f));
+    glUniform1f(glGetUniformLocation(m_progStrokeComposite, "uWetEdge"), std::clamp(wetEdge, 0.0f, 1.0f));
+    glUniform1f(glGetUniformLocation(m_progStrokeComposite, "uImpasto"), std::clamp(impasto, 0.0f, 1.0f));
     glUniform1i(glGetUniformLocation(m_progStrokeComposite, "uMode"), mode);
 
     glBindVertexArray(m_quadVao);
@@ -577,7 +614,9 @@ void ChromaEngine::executeDrawStamps(const std::vector<StampPoint>& stamps, bool
 
     const BrushParams& params = isEraser ? m_eraserParams : m_brushParams;
     GLuint tipTex = m_brushEngine.tipTexture(params.tipShape);
+    GLuint grainTex = m_brushEngine.grainTexture(params.grainMode);
     bool useWetMix = (!isEraser && params.wetMixEnabled && params.wetMixStrength > 0.01f);
+    int reliefPad = (!isEraser && (params.wetEdge > 0.01f || params.impasto > 0.01f)) ? 8 : 3;
 
     int batchMinX = m_canvasW;
     int batchMinY = m_canvasH;
@@ -598,24 +637,32 @@ void ChromaEngine::executeDrawStamps(const std::vector<StampPoint>& stamps, bool
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, tipTex);
         glUniform1i(glGetUniformLocation(m_progErase, "uTipTex"), 0);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, grainTex);
+        glUniform1i(glGetUniformLocation(m_progErase, "uGrainTex"), 1);
         glUniform2f(glGetUniformLocation(m_progErase, "uCanvasSize"),
                     static_cast<float>(m_canvasW), static_cast<float>(m_canvasH));
         glUniform1f(glGetUniformLocation(m_progErase, "uHardness"), params.hardness);
+        glUniform1f(glGetUniformLocation(m_progErase, "uGrainScale"), params.grainScale);
         glUniform1i(glGetUniformLocation(m_progErase, "uTipShape"), static_cast<int>(params.tipShape));
 
         GLint locCenter = glGetUniformLocation(m_progErase, "uCenter");
         GLint locSize = glGetUniformLocation(m_progErase, "uSize");
         GLint locAngle = glGetUniformLocation(m_progErase, "uAngle");
+        GLint locRound = glGetUniformLocation(m_progErase, "uRoundness");
         GLint locAlpha = glGetUniformLocation(m_progErase, "uAlpha");
+        GLint locGrainStr = glGetUniformLocation(m_progErase, "uGrainStrength");
 
         for (const auto& s : stamps) {
             glUniform2f(locCenter, s.x, s.y);
             glUniform1f(locSize, s.size);
             glUniform1f(locAngle, s.angle);
+            glUniform1f(locRound, s.roundness);
             glUniform1f(locAlpha, s.alpha);
+            glUniform1f(locGrainStr, std::clamp(params.grainStrength + s.grainBoost, 0.0f, 1.0f));
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
-            int pad = static_cast<int>(std::ceil(s.size * 0.75f)) + 3;
+            int pad = static_cast<int>(std::ceil(s.size * 0.78f)) + reliefPad;
             int minX = static_cast<int>(std::floor(s.x)) - pad;
             int minY = static_cast<int>(std::floor(s.y)) - pad;
             int maxX = static_cast<int>(std::ceil(s.x)) + pad;
@@ -640,49 +687,75 @@ void ChromaEngine::executeDrawStamps(const std::vector<StampPoint>& stamps, bool
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, m_snapshotTex);
         glUniform1i(glGetUniformLocation(m_progWetMix, "uLayerSnapshot"), 1);
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, grainTex);
+        glUniform1i(glGetUniformLocation(m_progWetMix, "uGrainTex"), 2);
 
         glUniform2f(glGetUniformLocation(m_progWetMix, "uCanvasSize"),
                     static_cast<float>(m_canvasW), static_cast<float>(m_canvasH));
-        glUniform3f(glGetUniformLocation(m_progWetMix, "uColorSrgb"),
-                    m_brushColor.r, m_brushColor.g, m_brushColor.b);
         float visc = std::clamp(params.wetViscosity, 0.0f, 1.0f);
         float diff = std::clamp(params.pigmentDiffusion, 0.0f, 1.0f);
         glUniform1f(glGetUniformLocation(m_progWetMix, "uHardness"), params.hardness);
         glUniform1f(glGetUniformLocation(m_progWetMix, "uWetMix"), params.wetMixStrength);
         glUniform1f(glGetUniformLocation(m_progWetMix, "uViscosity"), visc);
         glUniform1f(glGetUniformLocation(m_progWetMix, "uDiffusion"), diff);
+        glUniform1f(glGetUniformLocation(m_progWetMix, "uGrainScale"), params.grainScale);
         glUniform1i(glGetUniformLocation(m_progWetMix, "uTipShape"), static_cast<int>(params.tipShape));
 
+        GLint locColor = glGetUniformLocation(m_progWetMix, "uColorSrgb");
         GLint locCenter = glGetUniformLocation(m_progWetMix, "uCenter");
         GLint locSize = glGetUniformLocation(m_progWetMix, "uSize");
         GLint locAngle = glGetUniformLocation(m_progWetMix, "uAngle");
+        GLint locRound = glGetUniformLocation(m_progWetMix, "uRoundness");
         GLint locAlpha = glGetUniformLocation(m_progWetMix, "uAlpha");
+        GLint locGrainStr = glGetUniformLocation(m_progWetMix, "uGrainStrength");
         GLint locCarry = glGetUniformLocation(m_progWetMix, "uCarryOklab");
         GLint locCarryA = glGetUniformLocation(m_progWetMix, "uCarryAlpha");
 
+        glUniform3f(locColor, m_brushColor.r, m_brushColor.g, m_brushColor.b);
+        bool hasColorJitter = params.colorJitter > 0.005f;
+
         for (const auto& s : stamps) {
-            int sampleX = std::clamp(static_cast<int>(std::lround(s.x)), 0, m_canvasW - 1);
-            int sampleY = std::clamp(m_canvasH - 1 - static_cast<int>(std::lround(s.y)), 0, m_canvasH - 1);
-            uint8_t px[4] = {0, 0, 0, 0};
-            glReadPixels(sampleX, sampleY, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
-            if (px[3] > 2) {
-                float a = px[3] / 255.0f;
-                RGB sampled{
-                    std::clamp((px[0] / 255.0f) / a, 0.0f, 1.0f),
-                    std::clamp((px[1] / 255.0f) / a, 0.0f, 1.0f),
-                    std::clamp((px[2] / 255.0f) / a, 0.0f, 1.0f)
+            // Throttle GPU readback to avoid pipeline stalls on tightly spaced touch stamps
+            float distSinceSample = std::hypot(s.x - m_lastWetSampleX, s.y - m_lastWetSampleY);
+            float sampleStride = std::max(3.0f, s.size * 0.14f);
+            if (distSinceSample >= sampleStride) {
+                m_lastWetSampleX = s.x;
+                m_lastWetSampleY = s.y;
+                int sampleX = std::clamp(static_cast<int>(std::lround(s.x)), 0, m_canvasW - 1);
+                int sampleY = std::clamp(m_canvasH - 1 - static_cast<int>(std::lround(s.y)), 0, m_canvasH - 1);
+                uint8_t px[4] = {0, 0, 0, 0};
+                glReadPixels(sampleX, sampleY, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+                if (px[3] > 2) {
+                    float a = px[3] / 255.0f;
+                    RGB sampled{
+                        std::clamp((px[0] / 255.0f) / a, 0.0f, 1.0f),
+                        std::clamp((px[1] / 255.0f) / a, 0.0f, 1.0f),
+                        std::clamp((px[2] / 255.0f) / a, 0.0f, 1.0f)
+                    };
+                    OKLab lab = srgbToOklab(sampled);
+                    float viscPickup = 0.65f + 0.55f * visc;
+                    float pickup = std::clamp(params.wetMixStrength * 0.36f * viscPickup, 0.04f, 0.55f) * a;
+                    m_carryOklab = mixOklab(m_carryOklab, lab, pickup);
+                    m_carryAlpha = std::min(1.0f, m_carryAlpha + pickup * (0.68f + 0.28f * visc));
+                } else {
+                    float recharge = (1.0f - params.wetMixStrength) * (0.20f - 0.14f * visc);
+                    m_carryOklab = mixOklab(m_carryOklab, m_brushOklab, std::max(0.0f, recharge));
+                    float decay = std::clamp(0.90f + visc * 0.085f - diff * 0.025f, 0.86f, 0.99f);
+                    m_carryAlpha *= decay;
+                }
+            }
+
+            if (hasColorJitter) {
+                float cs = std::cos(s.hueShift);
+                float sn = std::sin(s.hueShift);
+                OKLab jl{
+                    std::clamp(m_brushOklab.L + s.lightShift, 0.02f, 0.98f),
+                    m_brushOklab.a * cs - m_brushOklab.b * sn,
+                    m_brushOklab.a * sn + m_brushOklab.b * cs
                 };
-                OKLab lab = srgbToOklab(sampled);
-                float viscPickup = 0.65f + 0.55f * visc;
-                float pickup = std::clamp(params.wetMixStrength * 0.36f * viscPickup, 0.04f, 0.55f) * a;
-                m_carryOklab = mixOklab(m_carryOklab, lab, pickup);
-                m_carryAlpha = std::min(1.0f, m_carryAlpha + pickup * (0.68f + 0.28f * visc));
-            } else {
-                // High viscosity holds carried paint longer and resists rapid clean-brush recharge
-                float recharge = (1.0f - params.wetMixStrength) * (0.20f - 0.14f * visc);
-                m_carryOklab = mixOklab(m_carryOklab, m_brushOklab, std::max(0.0f, recharge));
-                float decay = std::clamp(0.90f + visc * 0.085f - diff * 0.025f, 0.86f, 0.99f);
-                m_carryAlpha *= decay;
+                RGB jRgb = oklabToSrgb(jl, true);
+                glUniform3f(locColor, jRgb.r, jRgb.g, jRgb.b);
             }
 
             glUniform3f(locCarry, m_carryOklab.L, m_carryOklab.a, m_carryOklab.b);
@@ -690,10 +763,12 @@ void ChromaEngine::executeDrawStamps(const std::vector<StampPoint>& stamps, bool
             glUniform2f(locCenter, s.x, s.y);
             glUniform1f(locSize, s.size);
             glUniform1f(locAngle, s.angle);
+            glUniform1f(locRound, s.roundness);
             glUniform1f(locAlpha, s.alpha);
+            glUniform1f(locGrainStr, std::clamp(params.grainStrength + s.grainBoost, 0.0f, 1.0f));
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
-            int pad = static_cast<int>(std::ceil(s.size * (0.75f + diff * 0.18f))) + 4;
+            int pad = static_cast<int>(std::ceil(s.size * (0.78f + diff * 0.18f))) + reliefPad;
             int minX = std::clamp(static_cast<int>(std::floor(s.x)) - pad, 0, m_canvasW - 1);
             int maxX = std::clamp(static_cast<int>(std::ceil(s.x)) + pad, 0, m_canvasW - 1);
             int glMinY = std::clamp(m_canvasH - 1 - (static_cast<int>(std::ceil(s.y)) + pad), 0, m_canvasH - 1);
@@ -727,26 +802,49 @@ void ChromaEngine::executeDrawStamps(const std::vector<StampPoint>& stamps, bool
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, tipTex);
         glUniform1i(glGetUniformLocation(m_progBrush, "uTipTex"), 0);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, grainTex);
+        glUniform1i(glGetUniformLocation(m_progBrush, "uGrainTex"), 1);
+
         glUniform2f(glGetUniformLocation(m_progBrush, "uCanvasSize"),
                     static_cast<float>(m_canvasW), static_cast<float>(m_canvasH));
-        glUniform3f(glGetUniformLocation(m_progBrush, "uColorSrgb"),
-                    m_brushColor.r, m_brushColor.g, m_brushColor.b);
         glUniform1f(glGetUniformLocation(m_progBrush, "uHardness"), params.hardness);
+        glUniform1f(glGetUniformLocation(m_progBrush, "uGrainScale"), params.grainScale);
         glUniform1i(glGetUniformLocation(m_progBrush, "uTipShape"), static_cast<int>(params.tipShape));
 
+        GLint locColor = glGetUniformLocation(m_progBrush, "uColorSrgb");
         GLint locCenter = glGetUniformLocation(m_progBrush, "uCenter");
         GLint locSize = glGetUniformLocation(m_progBrush, "uSize");
         GLint locAngle = glGetUniformLocation(m_progBrush, "uAngle");
+        GLint locRound = glGetUniformLocation(m_progBrush, "uRoundness");
         GLint locAlpha = glGetUniformLocation(m_progBrush, "uAlpha");
+        GLint locGrainStr = glGetUniformLocation(m_progBrush, "uGrainStrength");
+
+        glUniform3f(locColor, m_brushColor.r, m_brushColor.g, m_brushColor.b);
+        bool hasColorJitter = params.colorJitter > 0.005f;
 
         for (const auto& s : stamps) {
+            if (hasColorJitter) {
+                float cs = std::cos(s.hueShift);
+                float sn = std::sin(s.hueShift);
+                OKLab jl{
+                    std::clamp(m_brushOklab.L + s.lightShift, 0.02f, 0.98f),
+                    m_brushOklab.a * cs - m_brushOklab.b * sn,
+                    m_brushOklab.a * sn + m_brushOklab.b * cs
+                };
+                RGB jRgb = oklabToSrgb(jl, true);
+                glUniform3f(locColor, jRgb.r, jRgb.g, jRgb.b);
+            }
+
             glUniform2f(locCenter, s.x, s.y);
             glUniform1f(locSize, s.size);
             glUniform1f(locAngle, s.angle);
+            glUniform1f(locRound, s.roundness);
             glUniform1f(locAlpha, s.alpha);
+            glUniform1f(locGrainStr, std::clamp(params.grainStrength + s.grainBoost, 0.0f, 1.0f));
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
-            int pad = static_cast<int>(std::ceil(s.size * 0.75f)) + 3;
+            int pad = static_cast<int>(std::ceil(s.size * 0.78f)) + reliefPad;
             int minX = static_cast<int>(std::floor(s.x)) - pad;
             int minY = static_cast<int>(std::floor(s.y)) - pad;
             int maxX = static_cast<int>(std::ceil(s.x)) + pad;
@@ -767,8 +865,12 @@ void ChromaEngine::executeDrawStamps(const std::vector<StampPoint>& stamps, bool
     glBindVertexArray(0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-    compositeStrokeToLayer(layer, compositeMode, params.opacity,
-                           batchMinX, batchMinY, batchMaxX, batchMaxY);
+    compositeStrokeToLayer(
+        layer, compositeMode, params.opacity,
+        isEraser ? 0.0f : params.wetEdge,
+        isEraser ? 0.0f : params.impasto,
+        batchMinX, batchMinY, batchMaxX, batchMaxY
+    );
     m_compositeDirty = true;
 }
 
@@ -940,7 +1042,7 @@ void ChromaEngine::applyLayerSnapList(const std::vector<LayerSnap>& snaps, int a
 }
 
 void ChromaEngine::handleStrokeDown(float sx, float sy, float pressure,
-                                    float tilt, float orientation) {
+                                    float tilt, float orientation, int64_t timeMs) {
     m_cursorScreenX = sx;
     m_cursorScreenY = sy;
     m_cursorVisible = true;
@@ -967,12 +1069,15 @@ void ChromaEngine::handleStrokeDown(float sx, float sy, float pressure,
     m_strokeLayerId = layer->id;
     m_strokeActive = true;
 
-    const BrushParams& params = m_strokeIsEraser ? m_eraserParams : m_brushParams;
+    const BrushParams& rawParams = m_strokeIsEraser ? m_eraserParams : m_brushParams;
+    BrushParams params = effectiveBrushParams(rawParams);
     if (!m_strokeIsEraser && params.wetMixEnabled && params.wetMixStrength > 0.01f) {
         copyTextureToFbo(layer->tex, m_snapshotFbo);
         copyTextureToFbo(layer->tex, m_strokeFbo);
         m_carryOklab = m_brushOklab;
         m_carryAlpha = 0.0f;
+        m_lastWetSampleX = -10000.0f;
+        m_lastWetSampleY = -10000.0f;
     } else {
         clearFbo(m_strokeFbo, 0.0f, 0.0f, 0.0f, 0.0f);
     }
@@ -983,11 +1088,11 @@ void ChromaEngine::handleStrokeDown(float sx, float sy, float pressure,
     m_dirtyMaxX = -1;
     m_dirtyMaxY = -1;
 
-    m_brushEngine.beginStroke(cx, cy, pressure, tilt, orientation, params);
+    m_brushEngine.beginStroke(cx, cy, pressure, tilt, orientation, timeMs, m_zoom, params);
 }
 
 void ChromaEngine::handleStrokeMove(float sx, float sy, float pressure,
-                                    float tilt, float orientation) {
+                                    float tilt, float orientation, int64_t timeMs) {
     m_cursorScreenX = sx;
     m_cursorScreenY = sy;
 
@@ -1008,8 +1113,9 @@ void ChromaEngine::handleStrokeMove(float sx, float sy, float pressure,
 
     float cx = 0.0f, cy = 0.0f;
     screenToCanvas(sx, sy, cx, cy);
-    const BrushParams& params = m_strokeIsEraser ? m_eraserParams : m_brushParams;
-    auto stamps = m_brushEngine.moveStroke(cx, cy, pressure, tilt, orientation, params);
+    const BrushParams& rawParams = m_strokeIsEraser ? m_eraserParams : m_brushParams;
+    BrushParams params = effectiveBrushParams(rawParams);
+    auto stamps = m_brushEngine.moveStroke(cx, cy, pressure, tilt, orientation, timeMs, m_zoom, params);
     executeDrawStamps(stamps, m_strokeIsEraser);
 }
 
@@ -1026,8 +1132,9 @@ void ChromaEngine::handleStrokeUp(float sx, float sy) {
     }
 
     if (!m_strokeActive) return;
-    const BrushParams& params = m_strokeIsEraser ? m_eraserParams : m_brushParams;
-    auto stamps = m_brushEngine.endStroke(params);
+    const BrushParams& rawParams = m_strokeIsEraser ? m_eraserParams : m_brushParams;
+    BrushParams params = effectiveBrushParams(rawParams);
+    auto stamps = m_brushEngine.endStroke(m_zoom, params);
     executeDrawStamps(stamps, m_strokeIsEraser);
     m_strokeActive = false;
     finalizeStrokeUndo();
@@ -1430,18 +1537,18 @@ void ChromaEngine::setBackground(bool transparent, float r, float g, float b) {
 }
 
 void ChromaEngine::pointerDown(float screenX, float screenY, float pressure,
-                               float tilt, float orientation) {
+                               float tilt, float orientation, int64_t timeMs) {
     std::lock_guard<std::mutex> lock(m_cmdMutex);
-    m_commands.emplace_back([this, screenX, screenY, pressure, tilt, orientation]() {
-        handleStrokeDown(screenX, screenY, pressure, tilt, orientation);
+    m_commands.emplace_back([this, screenX, screenY, pressure, tilt, orientation, timeMs]() {
+        handleStrokeDown(screenX, screenY, pressure, tilt, orientation, timeMs);
     });
 }
 
 void ChromaEngine::pointerMove(float screenX, float screenY, float pressure,
-                               float tilt, float orientation) {
+                               float tilt, float orientation, int64_t timeMs) {
     std::lock_guard<std::mutex> lock(m_cmdMutex);
-    m_commands.emplace_back([this, screenX, screenY, pressure, tilt, orientation]() {
-        handleStrokeMove(screenX, screenY, pressure, tilt, orientation);
+    m_commands.emplace_back([this, screenX, screenY, pressure, tilt, orientation, timeMs]() {
+        handleStrokeMove(screenX, screenY, pressure, tilt, orientation, timeMs);
     });
 }
 

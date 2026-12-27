@@ -249,8 +249,13 @@ fun ChromaStudioScreen(viewModel: CanvasViewModel) {
         val maxWPx = with(density) { maxWidth.toPx() }
         val maxHPx = with(density) { maxHeight.toPx() }
 
+        val effectiveScreenBrushPx = if (state.activeSettings.scaleWithZoom) {
+            state.activeSettings.size
+        } else {
+            state.activeSettings.size * state.zoom
+        }
         val proximityPx = with(density) { 40.dp.toPx() } +
-            (state.activeSettings.size * state.zoom * 0.35f).coerceAtMost(with(density) { 56.dp.toPx() })
+            (effectiveScreenBrushPx * 0.35f).coerceAtMost(with(density) { 56.dp.toPx() })
 
         // Full-bleed C++ OpenGL ES 3.0 Canvas
         ChromaGLCanvas(
@@ -781,7 +786,7 @@ private fun QuickBrushBar(
             QuickPrecisionSliderRow(
                 label = "${active.size.toInt()}px",
                 value = active.size,
-                valueRange = 2f..220f,
+                valueRange = 2f..260f,
                 decTag = "quick_size_dec",
                 incTag = "quick_size_inc",
                 sliderTag = "quick_size_slider",

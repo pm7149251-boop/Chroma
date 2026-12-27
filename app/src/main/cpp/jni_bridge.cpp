@@ -231,38 +231,58 @@ Java_com_example_engine_NativeEngine_setBrushParams(
     jboolean isEraser,
     jint tipShape,
     jfloat size,
+    jboolean scaleWithZoom,
     jfloat flow,
     jfloat opacity,
     jfloat spacing,
     jfloat hardness,
+    jfloat roundness,
     jfloat stabilization,
     jint pressureMode,
+    jint grainMode,
+    jfloat grainStrength,
+    jfloat grainScale,
+    jfloat taper,
+    jfloat velocityDynamics,
+    jfloat scatter,
+    jfloat sizeJitter,
+    jfloat angleJitter,
+    jfloat colorJitter,
+    jboolean followDirection,
     jboolean wetMixEnabled,
     jfloat wetMixStrength,
     jfloat wetViscosity,
     jfloat pigmentDiffusion,
-    jfloat scatter,
-    jfloat sizeJitter,
-    jfloat angleJitter,
-    jboolean followDirection
+    jfloat wetEdge,
+    jfloat impasto
 ) {
     chroma::BrushParams p;
     p.tipShape = static_cast<chroma::TipShape>(tipShape);
     p.size = size;
+    p.scaleWithZoom = (scaleWithZoom == JNI_TRUE);
     p.flow = flow;
     p.opacity = opacity;
     p.spacing = spacing;
     p.hardness = hardness;
+    p.roundness = roundness;
     p.stabilization = stabilization;
     p.pressureMode = static_cast<chroma::PressureMode>(pressureMode);
+    p.grainMode = static_cast<chroma::GrainMode>(grainMode);
+    p.grainStrength = grainStrength;
+    p.grainScale = grainScale;
+    p.taper = taper;
+    p.velocityDynamics = velocityDynamics;
+    p.scatter = scatter;
+    p.sizeJitter = sizeJitter;
+    p.angleJitter = angleJitter;
+    p.colorJitter = colorJitter;
+    p.followDirection = (followDirection == JNI_TRUE);
     p.wetMixEnabled = (wetMixEnabled == JNI_TRUE);
     p.wetMixStrength = wetMixStrength;
     p.wetViscosity = wetViscosity;
     p.pigmentDiffusion = pigmentDiffusion;
-    p.scatter = scatter;
-    p.sizeJitter = sizeJitter;
-    p.angleJitter = angleJitter;
-    p.followDirection = (followDirection == JNI_TRUE);
+    p.wetEdge = wetEdge;
+    p.impasto = impasto;
 
     if (isEraser == JNI_TRUE) {
         engine()->setEraserParams(p);
@@ -278,20 +298,20 @@ Java_com_example_engine_NativeEngine_setBackground(
     engine()->setBackground(transparent == JNI_TRUE, r, g, b);
 }
 
-// ---------- Input & Navigation (with stylus tilt & orientation) ----------
+// ---------- Input & Navigation (with stylus tilt, orientation & timestamp) ----------
 
 JNIEXPORT void JNICALL
 Java_com_example_engine_NativeEngine_pointerDown(
-    JNIEnv*, jobject, jfloat x, jfloat y, jfloat pressure, jfloat tilt, jfloat orientation
+    JNIEnv*, jobject, jfloat x, jfloat y, jfloat pressure, jfloat tilt, jfloat orientation, jlong timeMs
 ) {
-    engine()->pointerDown(x, y, pressure, tilt, orientation);
+    engine()->pointerDown(x, y, pressure, tilt, orientation, static_cast<int64_t>(timeMs));
 }
 
 JNIEXPORT void JNICALL
 Java_com_example_engine_NativeEngine_pointerMove(
-    JNIEnv*, jobject, jfloat x, jfloat y, jfloat pressure, jfloat tilt, jfloat orientation
+    JNIEnv*, jobject, jfloat x, jfloat y, jfloat pressure, jfloat tilt, jfloat orientation, jlong timeMs
 ) {
-    engine()->pointerMove(x, y, pressure, tilt, orientation);
+    engine()->pointerMove(x, y, pressure, tilt, orientation, static_cast<int64_t>(timeMs));
 }
 
 JNIEXPORT void JNICALL

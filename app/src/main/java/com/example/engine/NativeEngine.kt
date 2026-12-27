@@ -38,26 +38,50 @@ object NativeEngine {
         isEraser: Boolean,
         tipShape: Int,
         size: Float,
+        scaleWithZoom: Boolean,
         flow: Float,
         opacity: Float,
         spacing: Float,
         hardness: Float,
+        roundness: Float,
         stabilization: Float,
         pressureMode: Int,
+        grainMode: Int,
+        grainStrength: Float,
+        grainScale: Float,
+        taper: Float,
+        velocityDynamics: Float,
+        scatter: Float,
+        sizeJitter: Float,
+        angleJitter: Float,
+        colorJitter: Float,
+        followDirection: Boolean,
         wetMixEnabled: Boolean,
         wetMixStrength: Float,
         wetViscosity: Float,
         pigmentDiffusion: Float,
-        scatter: Float,
-        sizeJitter: Float,
-        angleJitter: Float,
-        followDirection: Boolean,
+        wetEdge: Float,
+        impasto: Float,
     )
     external fun setBackground(transparent: Boolean, r: Float, g: Float, b: Float)
 
-    // Pointer & navigation (includes stylus tilt & orientation)
-    external fun pointerDown(x: Float, y: Float, pressure: Float, tilt: Float, orientation: Float)
-    external fun pointerMove(x: Float, y: Float, pressure: Float, tilt: Float, orientation: Float)
+    // Pointer & navigation (includes stylus tilt, orientation & event timestamp)
+    external fun pointerDown(
+        x: Float,
+        y: Float,
+        pressure: Float,
+        tilt: Float,
+        orientation: Float,
+        timeMs: Long,
+    )
+    external fun pointerMove(
+        x: Float,
+        y: Float,
+        pressure: Float,
+        tilt: Float,
+        orientation: Float,
+        timeMs: Long,
+    )
     external fun pointerUp(x: Float, y: Float)
     external fun pointerCancel()
     external fun beginTempEyedropper(x: Float, y: Float)
