@@ -4,10 +4,13 @@ import android.app.Application
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.StudioRepository
@@ -71,10 +74,12 @@ data class ChromaUiState(
     val canvasWidth: Int = 1080,
     val canvasHeight: Int = 1440,
     val zoom: Float = 1.0f,
+    val rotationRad: Float = 0.0f,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
-    val bgTransparent: Boolean = false,
+    val bgTransparent: Boolean = true,
     val layers: List<LayerState> = emptyList(),
+    val layerThumbs: Map<Int, ImageBitmap> = emptyMap(),
     val activeLayerId: Int = 1,
     val activePanel: ActivePanel = ActivePanel.NONE,
     val statusMessage: String? = null,
@@ -114,9 +119,12 @@ class CanvasViewModel(application: Application) : AndroidViewModel(application) 
     val uiState: StateFlow<ChromaUiState> = _uiState.asStateFlow()
 
     private var lastSyncedVersion = -1L
+    private var lastSyncedThumbVersion = -1L
     private var requestRenderCallback: (() -> Unit)? = null
     private var pendingInitAction: (() -> Unit)? = null
     private var editorReturnScreen: AppScreen = AppScreen.GALLERY
+    private var dropperDragActive: Boolean = false
+    private var dropperBaselineRecents: List<Int>? = null
 
     init {
         val initColor = _uiState.value.colorArgb
@@ -541,6 +549,22 @@ class CanvasViewModel(application: Application) : AndroidViewModel(application) 
             LoupeState(active = false)
         }
 
+        val thumbVersion = NativeEngine.getLayerThumbVersion()
+        val updatedThumbs = if (thumbVersion != lastSyncedThumbVersion) {
+            lastSyncedThumbVersion = thumbVersion
+            buildMap<Int, ImageBitmap> {
+                for (layer in layers) {
+                    val pixels = NativeEngine.getLayerThumb(layer.id)
+                    if (pixels != null && pixels.size == 48 * 48) {
+                        val bmp = Bitmap.createBitmap(pixels, 48, 48, Bitmap.Config.ARGB_8888)
+                        put(layer.id, bmp.asImageBitmap())
+                    }
+                }
+            }
+        } else {
+            null
+        }
+
         _uiState.update { state ->
             var next = state.copy(
                 canvasWidth = metrics[0],
@@ -550,7 +574,9 @@ class CanvasViewModel(application: Application) : AndroidViewModel(application) 
                 canRedo = metrics[4] == 1,
                 zoom = metrics[5] / 1000f,
                 bgTransparent = metrics[6] == 1,
+                rotationRad = if (metrics.size >= 8) metrics[7] / 1000f else state.rotationRad,
                 layers = layers,
+                layerThumbs = updatedThumbs ?: state.layerThumbs,
                 loupe = newLoupe,
             )
             if (picked != null && picked.size >= 9) {
@@ -558,16 +584,33 @@ class CanvasViewModel(application: Application) : AndroidViewModel(application) 
                 val g = (picked[1].coerceIn(0f, 1f) * 255f + 0.5f).toInt()
                 val b = (picked[2].coerceIn(0f, 1f) * 255f + 0.5f).toInt()
                 val argb = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-                val recents = listOf(argb) + next.recentColors.filter { it != argb }
+                val recents = if (dropperDragActive) {
+                    val baseline = dropperBaselineRecents ?: next.recentColors.also {
+                        dropperBaselineRecents = it
+                    }
+                    (listOf(argb) + baseline.filter { it != argb }).take(8)
+                } else {
+                    (listOf(argb) + next.recentColors.filter { it != argb }).take(8)
+                }
                 next = next.copy(
                     colorArgb = argb,
                     oklab = OklabColor(picked[3], picked[4], picked[5]),
                     oklch = OklchColor(picked[6], picked[7], picked[8]),
-                    recentColors = recents.take(8),
+                    recentColors = recents,
                 )
             }
             next
         }
+    }
+
+    fun beginDropperDrag() {
+        dropperDragActive = true
+        dropperBaselineRecents = null
+    }
+
+    fun endDropperDrag() {
+        dropperDragActive = false
+        dropperBaselineRecents = null
     }
 
     fun selectTool(tool: ToolType) {
@@ -688,7 +731,7 @@ class CanvasViewModel(application: Application) : AndroidViewModel(application) 
 
     fun commitRecentColor() {
         val stateNow = _uiState.value
-        if (stateNow.tool != ToolType.BRUSH && stateNow.tool != ToolType.EYEDROPPER) return
+        if (stateNow.tool != ToolType.BRUSH) return
         val current = stateNow.colorArgb
         _uiState.update { state ->
             val list = listOf(current) + state.recentColors.filter { it != current }
@@ -872,6 +915,11 @@ class CanvasViewModel(application: Application) : AndroidViewModel(application) 
 
     fun fitToView() {
         NativeEngine.fitToView()
+        requestRender()
+    }
+
+    fun resetRotation() {
+        NativeEngine.resetRotation()
         requestRender()
     }
 

@@ -7,28 +7,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddBox
-import androidx.compose.material.icons.rounded.Keyboard
+import com.example.ui.theme.StudioIcons
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,11 +42,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.model.BuiltInPresets
 import com.example.ui.theme.StudioBorder
@@ -61,8 +55,7 @@ import com.example.ui.theme.StudioText
 import com.example.ui.theme.StudioTextMuted
 
 /**
- * Shared Material 3 Expressive (Android 17 style) modal dialog with rounded 28.dp container,
- * optional icon badge, and full-height pill Cancel / Confirm button layout.
+ * Shared native Material 3 AlertDialog modal shell.
  */
 @Composable
 internal fun ChromaDialog(
@@ -79,113 +72,53 @@ internal fun ChromaDialog(
 ) {
     val accentColor = if (destructive) StudioDanger else MaterialTheme.colorScheme.primary
     val onAccentColor = if (destructive) StudioText else StudioDesk
-    val pillShape = RoundedCornerShape(percent = 50)
 
-    Dialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .widthIn(max = 400.dp)
-                .border(1.dp, StudioBorder, RoundedCornerShape(28.dp)),
-            shape = RoundedCornerShape(28.dp),
-            color = StudioSurfaceSolid,
-            tonalElevation = 6.dp,
-            shadowElevation = 16.dp,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 22.dp),
-            ) {
-                if (icon != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(accentColor.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
-                }
-
-                Text(
-                    text = title,
-                    color = StudioText,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        containerColor = StudioSurfaceSolid,
+        iconContentColor = accentColor,
+        titleContentColor = StudioText,
+        textContentColor = StudioTextMuted,
+        icon = icon?.let { vec ->
+            {
+                Icon(
+                    imageVector = vec,
+                    contentDescription = null,
                 )
-
-                Spacer(Modifier.height(16.dp))
-
-                content()
-
-                Spacer(Modifier.height(22.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+            }
+        },
+        title = {
+            Text(text = title)
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                content = content,
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accentColor,
+                    contentColor = onAccentColor,
+                ),
+                modifier = Modifier.testTag(confirmTag),
+            ) {
+                Text(text = confirmLabel)
+            }
+        },
+        dismissButton = dismissLabel?.let { label ->
+            {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag(dismissTag),
                 ) {
-                    if (dismissLabel != null) {
-                        Button(
-                            onClick = onDismiss,
-                            shape = pillShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = StudioSurfaceHigh,
-                                contentColor = StudioText,
-                            ),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag(dismissTag),
-                        ) {
-                            Text(
-                                text = dismissLabel,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-
-                    Button(
-                        onClick = onConfirm,
-                        shape = pillShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accentColor,
-                            contentColor = onAccentColor,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag(confirmTag),
-                    ) {
-                        Text(
-                            text = confirmLabel,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
-                    }
+                    Text(text = label, color = StudioText)
                 }
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable
@@ -205,22 +138,22 @@ internal fun chromaTextFieldColors() = OutlinedTextFieldDefaults.colors(
 fun NewArtworkDialog(
     onCreate: (name: String, width: Int, height: Int, bgTransparent: Boolean) -> Unit,
     onDismiss: () -> Unit,
+    onImport: (() -> Unit)? = null,
 ) {
     var name by remember { mutableStateOf("Untitled") }
     var widthText by remember { mutableStateOf("1080") }
     var heightText by remember { mutableStateOf("1440") }
-    var bgTransparent by remember { mutableStateOf(false) }
 
     val parsedW = widthText.toIntOrNull()?.coerceIn(128, 4096) ?: 1080
     val parsedH = heightText.toIntOrNull()?.coerceIn(128, 4096) ?: 1440
 
     ChromaDialog(
         title = stringResource(R.string.action_new_canvas),
-        icon = Icons.Rounded.AddBox,
+        icon = StudioIcons.AddBox,
         onDismiss = onDismiss,
         confirmLabel = stringResource(R.string.action_create),
         confirmTag = "confirm_create_artwork",
-        onConfirm = { onCreate(name.trim().ifEmpty { "Untitled" }, parsedW, parsedH, bgTransparent) },
+        onConfirm = { onCreate(name.trim().ifEmpty { "Untitled" }, parsedW, parsedH, true) },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(
@@ -307,66 +240,25 @@ fun NewArtworkDialog(
                 )
             }
 
-            // Background segmented pill toggle
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.label_background),
-                    color = StudioTextMuted,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                Row(
+            if (onImport != null) {
+                OutlinedButton(
+                    onClick = onImport,
                     modifier = Modifier
-                        .background(StudioSurfaceHigh, RoundedCornerShape(percent = 50))
-                        .border(1.dp, StudioBorder, RoundedCornerShape(percent = 50))
-                        .padding(3.dp),
+                        .fillMaxWidth()
+                        .testTag("dialog_import_image"),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = StudioText),
                 ) {
-                    BgChip(
-                        label = stringResource(R.string.label_bg_white),
-                        selected = !bgTransparent,
-                        tag = "bg_white",
-                        onClick = { bgTransparent = false },
+                    Icon(
+                        imageVector = StudioIcons.AddPhotoAlternate,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
                     )
-                    BgChip(
-                        label = stringResource(R.string.label_bg_transparent),
-                        selected = bgTransparent,
-                        tag = "bg_transparent",
-                        onClick = { bgTransparent = true },
-                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(text = stringResource(R.string.action_import))
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun BgChip(
-    label: String,
-    selected: Boolean,
-    tag: String,
-    onClick: () -> Unit,
-) {
-    val pill = RoundedCornerShape(percent = 50)
-    Box(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .clip(pill)
-            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
-            .testTag(tag),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            color = if (selected) StudioDesk else StudioTextMuted,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
     }
 }
 
@@ -376,7 +268,7 @@ fun ShortcutsDialog(onDismiss: () -> Unit) {
         "B" to "Brush",
         "E" to "Eraser",
         "I" to "Eyedropper",
-        "H / Space" to "Pan / Pinch Zoom",
+        "H / Space" to "Pan / Pinch / Rotate",
         "[ / ]" to "Size − / +",
         "+ / − / 0" to "Zoom / Fit",
         "Ctrl+Z" to "Undo",
@@ -388,7 +280,7 @@ fun ShortcutsDialog(onDismiss: () -> Unit) {
 
     ChromaDialog(
         title = stringResource(R.string.action_shortcuts),
-        icon = Icons.Rounded.Keyboard,
+        icon = StudioIcons.Keyboard,
         onDismiss = onDismiss,
         dismissLabel = null,
         confirmLabel = stringResource(R.string.action_done),

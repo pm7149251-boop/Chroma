@@ -305,6 +305,21 @@ Java_com_example_engine_NativeEngine_pointerCancel(JNIEnv*, jobject) {
 }
 
 JNIEXPORT void JNICALL
+Java_com_example_engine_NativeEngine_beginTempEyedropper(JNIEnv*, jobject, jfloat x, jfloat y) {
+    engine()->beginTempEyedropper(x, y);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_engine_NativeEngine_moveTempEyedropper(JNIEnv*, jobject, jfloat x, jfloat y) {
+    engine()->moveTempEyedropper(x, y);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_engine_NativeEngine_endTempEyedropper(JNIEnv*, jobject) {
+    engine()->endTempEyedropper();
+}
+
+JNIEXPORT void JNICALL
 Java_com_example_engine_NativeEngine_panBy(JNIEnv*, jobject, jfloat dx, jfloat dy) {
     engine()->panBy(dx, dy);
 }
@@ -312,6 +327,21 @@ Java_com_example_engine_NativeEngine_panBy(JNIEnv*, jobject, jfloat dx, jfloat d
 JNIEXPORT void JNICALL
 Java_com_example_engine_NativeEngine_zoomAt(JNIEnv*, jobject, jfloat scale, jfloat px, jfloat py) {
     engine()->zoomAt(scale, px, py);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_engine_NativeEngine_rotateBy(JNIEnv*, jobject, jfloat deltaRad, jfloat px, jfloat py) {
+    engine()->rotateBy(deltaRad, px, py);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_engine_NativeEngine_setRotation(JNIEnv*, jobject, jfloat angleRad) {
+    engine()->setRotation(angleRad);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_engine_NativeEngine_resetRotation(JNIEnv*, jobject) {
+    engine()->resetRotation();
 }
 
 JNIEXPORT void JNICALL
@@ -413,17 +443,18 @@ Java_com_example_engine_NativeEngine_getStateVersion(JNIEnv*, jobject) {
 JNIEXPORT jintArray JNICALL
 Java_com_example_engine_NativeEngine_getCanvasMetrics(JNIEnv* env, jobject) {
     auto s = engine()->getStateSnapshot();
-    jint vals[7] = {
+    jint vals[8] = {
         s.canvasWidth,
         s.canvasHeight,
         s.activeLayerId,
         s.canUndo ? 1 : 0,
         s.canRedo ? 1 : 0,
         static_cast<jint>(std::lround(s.zoom * 1000.0f)),
-        s.bgTransparent ? 1 : 0
+        s.bgTransparent ? 1 : 0,
+        static_cast<jint>(std::lround(s.rotation * 1000.0f))
     };
-    jintArray out = env->NewIntArray(7);
-    env->SetIntArrayRegion(out, 0, 7, vals);
+    jintArray out = env->NewIntArray(8);
+    env->SetIntArrayRegion(out, 0, 8, vals);
     return out;
 }
 
@@ -455,6 +486,21 @@ Java_com_example_engine_NativeEngine_getLayerNames(JNIEnv* env, jobject) {
         env->SetObjectArrayElement(out, static_cast<jsize>(i), jn);
         env->DeleteLocalRef(jn);
     }
+    return out;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_example_engine_NativeEngine_getLayerThumbVersion(JNIEnv*, jobject) {
+    return static_cast<jlong>(engine()->layerThumbVersion());
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_example_engine_NativeEngine_getLayerThumb(JNIEnv* env, jobject, jint layerId) {
+    std::vector<uint32_t> argb;
+    if (!engine()->getLayerThumb(layerId, argb)) return nullptr;
+    jintArray out = env->NewIntArray(static_cast<jsize>(argb.size()));
+    env->SetIntArrayRegion(out, 0, static_cast<jsize>(argb.size()),
+                           reinterpret_cast<const jint*>(argb.data()));
     return out;
 }
 

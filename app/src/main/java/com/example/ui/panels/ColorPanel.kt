@@ -30,13 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Colorize
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Tag
+import com.example.ui.theme.StudioIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -192,7 +186,7 @@ fun ColorPanel(
                             modifier = Modifier.testTag("native_system_dropper"),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Colorize,
+                                imageVector = StudioIcons.Colorize,
                                 contentDescription = stringResource(R.string.tool_system_dropper),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
@@ -231,7 +225,7 @@ fun ColorPanel(
                         modifier = Modifier.testTag("close_color_panel"),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = StudioIcons.Close,
                             contentDescription = "Close",
                             tint = StudioTextMuted,
                             modifier = Modifier.size(18.dp),
@@ -414,7 +408,7 @@ fun ColorPanel(
                                 modifier = Modifier.testTag("delete_palette_button"),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    imageVector = StudioIcons.DeleteOutline,
                                     contentDescription = "Delete palette",
                                     tint = StudioTextMuted,
                                     modifier = Modifier.size(18.dp),
@@ -429,7 +423,7 @@ fun ColorPanel(
                             modifier = Modifier.testTag("new_palette_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Add,
+                                imageVector = StudioIcons.Add,
                                 contentDescription = stringResource(R.string.label_new_palette),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
@@ -487,7 +481,7 @@ fun ColorPanel(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Add,
+                                            imageVector = StudioIcons.Add,
                                             contentDescription = "Add color",
                                             tint = StudioText,
                                             modifier = Modifier.size(18.dp),
@@ -525,7 +519,7 @@ fun ColorPanel(
     if (showNewPaletteDialog) {
         ChromaDialog(
             title = stringResource(R.string.label_new_palette),
-            icon = Icons.Rounded.Palette,
+            icon = StudioIcons.Palette,
             onDismiss = { showNewPaletteDialog = false },
             confirmLabel = stringResource(R.string.action_create),
             confirmTag = "confirm_new_palette",
@@ -552,7 +546,7 @@ fun ColorPanel(
         val parsedPreview = remember(hexInput) { OklabMath.parseHexColor(hexInput) }
         ChromaDialog(
             title = stringResource(R.string.label_hex),
-            icon = Icons.Rounded.Tag,
+            icon = StudioIcons.Tag,
             onDismiss = { showHexDialog = false },
             confirmLabel = stringResource(R.string.action_save),
             confirmTag = "confirm_hex_color",

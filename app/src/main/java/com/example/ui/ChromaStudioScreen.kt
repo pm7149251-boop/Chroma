@@ -5,17 +5,22 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,23 +42,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Redo
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Brush
-import androidx.compose.material.icons.rounded.Colorize
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Keyboard
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.NoteAdd
-import androidx.compose.material.icons.rounded.OpenWith
-import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Tune
+import com.example.ui.theme.StudioIcons
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,11 +54,13 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,9 +69,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -89,7 +88,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -105,6 +108,7 @@ import com.example.ui.panels.VerticalPillSwatch
 import com.example.ui.theme.StudioAccentSoft
 import com.example.ui.theme.StudioBorder
 import com.example.ui.theme.StudioDesk
+import com.example.ui.theme.StudioSliderTrack
 import com.example.ui.theme.StudioSurface
 import com.example.ui.theme.StudioSurfaceHigh
 import com.example.ui.theme.StudioText
@@ -112,6 +116,7 @@ import com.example.ui.theme.StudioTextMuted
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlin.math.abs
 
 @Composable
 fun ChromaStudioScreen(viewModel: CanvasViewModel) {
@@ -121,6 +126,9 @@ fun ChromaStudioScreen(viewModel: CanvasViewModel) {
     val focusRequester = remember { FocusRequester() }
     var menuExpanded by remember { mutableStateOf(false) }
     var previousToolBeforeSpace by remember { mutableStateOf<ToolType?>(null) }
+    var canvasOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var activeDrawPosInRoot by remember { mutableStateOf<Offset?>(null) }
+    val overlayBounds = remember { mutableStateMapOf<String, Rect>() }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("image/png"),
@@ -241,68 +249,51 @@ fun ChromaStudioScreen(viewModel: CanvasViewModel) {
         val maxWPx = with(density) { maxWidth.toPx() }
         val maxHPx = with(density) { maxHeight.toPx() }
 
+        val proximityPx = with(density) { 40.dp.toPx() } +
+            (state.activeSettings.size * state.zoom * 0.35f).coerceAtMost(with(density) { 56.dp.toPx() })
+
         // Full-bleed C++ OpenGL ES 3.0 Canvas
         ChromaGLCanvas(
             viewModel = viewModel,
             onStrokeCommitted = { viewModel.commitRecentColor() },
-            modifier = Modifier.fillMaxSize(),
+            onActiveStrokePointer = { localOffset ->
+                activeDrawPosInRoot = localOffset?.let { canvasOriginInRoot + it }
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { canvasOriginInRoot = it.positionInRoot() },
         )
 
-        // Zoomed 11x11 pixel preview loupe while dragging Eyedropper
+        // Zoomed 11x11 pixel preview loupe while dragging Eyedropper / hold-to-dropper
         EyedropperLoupe(
             loupe = state.loupe,
             maxWidthPx = maxWPx,
             maxHeightPx = maxHPx,
         )
 
-        // Separate standalone Back button on top-left
+        // Top-left standalone Undo & Redo controls (no floating top bar, no back button, no zoom readout)
+        val undoRedoAlpha by rememberOverlayAlpha("undo_redo", overlayBounds, activeDrawPosInRoot, proximityPx)
         Surface(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.displayCutout)
-                .padding(start = 10.dp, top = 8.dp)
+                .padding(start = 8.dp, top = 8.dp)
+                .onGloballyPositioned { overlayBounds["undo_redo"] = it.boundsInRoot() }
+                .graphicsLayer { alpha = undoRedoAlpha }
                 .border(1.dp, StudioBorder, RoundedCornerShape(14.dp)),
             shape = RoundedCornerShape(14.dp),
             color = StudioSurface,
             tonalElevation = 0.dp,
         ) {
-            IconButton(
-                onClick = { viewModel.saveAndExitToGallery() },
-                modifier = Modifier.testTag("action_back_gallery"),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(R.string.action_back),
-                    tint = StudioText,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-
-        // Minimal Centered Top Toolbar
-        Surface(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .windowInsetsPadding(WindowInsets.displayCutout)
-                .padding(top = 8.dp)
-                .border(1.dp, StudioBorder, RoundedCornerShape(14.dp)),
-            shape = RoundedCornerShape(14.dp),
-            color = StudioSurface,
-            tonalElevation = 0.dp,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = { viewModel.undo() },
                     enabled = state.canUndo,
                     modifier = Modifier.testTag("action_undo"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Undo,
+                        imageVector = StudioIcons.Undo,
                         contentDescription = stringResource(R.string.action_undo),
                         tint = if (state.canUndo) StudioText else StudioTextMuted.copy(alpha = 0.3f),
                         modifier = Modifier.size(20.dp),
@@ -314,107 +305,114 @@ fun ChromaStudioScreen(viewModel: CanvasViewModel) {
                     modifier = Modifier.testTag("action_redo"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Redo,
+                        imageVector = StudioIcons.Redo,
                         contentDescription = stringResource(R.string.action_redo),
                         tint = if (state.canRedo) StudioText else StudioTextMuted.copy(alpha = 0.3f),
                         modifier = Modifier.size(20.dp),
                     )
                 }
+            }
+        }
 
-                Box(modifier = Modifier.width(1.dp).height(22.dp).background(StudioBorder))
-
-                // Zoom readout (tap to Fit canvas)
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { viewModel.fitToView() }
-                        .padding(horizontal = 8.dp, vertical = 8.dp)
-                        .testTag("action_fit_zoom"),
-                    contentAlignment = Alignment.Center,
+        // Top-right standalone More menu button
+        val moreAlpha by rememberOverlayAlpha("more_menu", overlayBounds, activeDrawPosInRoot, proximityPx)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.displayCutout)
+                .padding(end = 8.dp, top = 8.dp)
+                .onGloballyPositioned { overlayBounds["more_menu"] = it.boundsInRoot() }
+                .graphicsLayer { alpha = moreAlpha },
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = StudioSurface,
+                tonalElevation = 0.dp,
+                modifier = Modifier.border(1.dp, StudioBorder, RoundedCornerShape(14.dp)),
+            ) {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.testTag("action_menu"),
                 ) {
-                    Text(
-                        text = "${(state.zoom * 100).toInt()}%",
-                        color = StudioText,
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
+                    Icon(
+                        imageVector = StudioIcons.MoreVert,
+                        contentDescription = stringResource(R.string.action_menu),
+                        tint = StudioText,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
-
-                if (!isWide) {
-                    DockIconButton(
-                        icon = Icons.Rounded.Layers,
-                        desc = stringResource(R.string.action_layers),
-                        selected = state.activePanel == ActivePanel.LAYERS,
-                        tag = "panel_layers_button",
-                        onClick = { viewModel.togglePanel(ActivePanel.LAYERS) },
+            }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                modifier = Modifier.background(Color(0xFF24242A)),
+            ) {
+                if (abs(state.rotationRad) > 0.01f) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_reset_rotation), color = StudioText, fontSize = 13.sp) },
+                        leadingIcon = { Icon(StudioIcons.RotateLeft, null, tint = StudioTextMuted, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            menuExpanded = false
+                            viewModel.resetRotation()
+                        },
+                        modifier = Modifier.testTag("menu_reset_rotation"),
                     )
                 }
-
-                Box {
-                    IconButton(
-                        onClick = { menuExpanded = true },
-                        modifier = Modifier.testTag("action_menu"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = stringResource(R.string.action_menu),
-                            tint = StudioText,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        modifier = Modifier.background(Color(0xFF24242A)),
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_save_gallery), color = StudioText, fontSize = 13.sp) },
-                            leadingIcon = { Icon(Icons.Rounded.PhotoLibrary, null, tint = StudioTextMuted, modifier = Modifier.size(18.dp)) },
-                            onClick = {
-                                menuExpanded = false
-                                viewModel.exportToGallery(context)
-                            },
-                            modifier = Modifier.testTag("menu_save_gallery"),
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_export_png), color = StudioText, fontSize = 13.sp) },
-                            leadingIcon = { Icon(Icons.Rounded.Download, null, tint = StudioTextMuted, modifier = Modifier.size(18.dp)) },
-                            onClick = {
-                                menuExpanded = false
-                                exportLauncher.launch("${state.currentArtwork?.name ?: "chroma"}.png")
-                            },
-                            modifier = Modifier.testTag("menu_export_png"),
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_export_psd), color = StudioText, fontSize = 13.sp) },
-                            leadingIcon = { Icon(Icons.Rounded.Layers, null, tint = StudioTextMuted, modifier = Modifier.size(18.dp)) },
-                            onClick = {
-                                menuExpanded = false
-                                psdExportLauncher.launch("${state.currentArtwork?.name ?: "chroma"}.psd")
-                            },
-                            modifier = Modifier.testTag("menu_export_psd"),
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_new_canvas), color = StudioText, fontSize = 13.sp) },
-                            leadingIcon = { Icon(Icons.Rounded.NoteAdd, null, tint = StudioTextMuted, modifier = Modifier.size(18.dp)) },
-                            onClick = {
-                                menuExpanded = false
-                                viewModel.togglePanel(ActivePanel.NEW_CANVAS)
-                            },
-                            modifier = Modifier.testTag("menu_new_canvas"),
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_shortcuts), color = StudioText, fontSize = 13.sp) },
-                            leadingIcon = { Icon(Icons.Rounded.Keyboard, null, tint = StudioTextMuted, modifier = Modifier.size(18.dp)) },
-                            onClick = {
-                                menuExpanded = false
-                                viewModel.togglePanel(ActivePanel.SHORTCUTS)
-                            },
-                            modifier = Modifier.testTag("menu_shortcuts"),
-                        )
-                    }
-                }
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_reset_view), color = StudioText, fontSize = 13.sp) },
+                    leadingIcon = { Icon(StudioIcons.CenterFocusStrong, null, tint = StudioTextMuted, modifier = Modifier.size(18.dp)) },
+                    onClick = {
+                        menuExpanded = false
+                        viewModel.fitToView()
+                    },
+                    modifier = Modifier.testTag("menu_reset_view"),
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_save_gallery), color = StudioText, fontSize = 13.sp) },
+                    leadingIcon = { Icon(StudioIcons.PhotoLibrary, null, tint = StudioTextMuted, modifier = Modifier.size(18.dp)) },
+                    onClick = {
+                        menuExpanded = false
+                        viewModel.exportToGallery(context)
+                    },
+                    modifier = Modifier.testTag("menu_save_gallery"),
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_export_png), color = StudioText, fontSize = 13.sp) },
+                    leadingIcon = { Icon(StudioIcons.Download, null, tint = StudioTextMuted, modifier = Modifier.size(18.dp)) },
+                    onClick = {
+                        menuExpanded = false
+                        exportLauncher.launch("${state.currentArtwork?.name ?: "chroma"}.png")
+                    },
+                    modifier = Modifier.testTag("menu_export_png"),
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_export_psd), color = StudioText, fontSize = 13.sp) },
+                    leadingIcon = { Icon(StudioIcons.Layers, null, tint = StudioTextMuted, modifier = Modifier.size(18.dp)) },
+                    onClick = {
+                        menuExpanded = false
+                        psdExportLauncher.launch("${state.currentArtwork?.name ?: "chroma"}.psd")
+                    },
+                    modifier = Modifier.testTag("menu_export_psd"),
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_new_canvas), color = StudioText, fontSize = 13.sp) },
+                    leadingIcon = { Icon(StudioIcons.NoteAdd, null, tint = StudioTextMuted, modifier = Modifier.size(18.dp)) },
+                    onClick = {
+                        menuExpanded = false
+                        viewModel.togglePanel(ActivePanel.NEW_CANVAS)
+                    },
+                    modifier = Modifier.testTag("menu_new_canvas"),
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_shortcuts), color = StudioText, fontSize = 13.sp) },
+                    leadingIcon = { Icon(StudioIcons.Keyboard, null, tint = StudioTextMuted, modifier = Modifier.size(18.dp)) },
+                    onClick = {
+                        menuExpanded = false
+                        viewModel.togglePanel(ActivePanel.SHORTCUTS)
+                    },
+                    modifier = Modifier.testTag("menu_shortcuts"),
+                )
             }
         }
 
@@ -433,7 +431,7 @@ fun ChromaStudioScreen(viewModel: CanvasViewModel) {
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(top = if (showPaletteQuick) 130.dp else 64.dp),
+                .padding(top = if (showPaletteQuick) 122.dp else 14.dp),
         ) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
@@ -449,24 +447,27 @@ fun ChromaStudioScreen(viewModel: CanvasViewModel) {
             }
         }
 
-        // Primary Tool Dock (no separate Zoom tool — Pan handles pan & pinch zoom!)
+        // Primary Tool Dock: Brush, Eraser, Dropper, Pan, Color, Layers (left vertical rail on wide screens)
+        val dockAlpha by rememberOverlayAlpha("tool_dock", overlayBounds, activeDrawPosInRoot, proximityPx)
         if (isWide) {
             Surface(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .windowInsetsPadding(WindowInsets.displayCutout)
-                    .padding(start = 12.dp)
+                    .padding(start = 10.dp)
+                    .onGloballyPositioned { overlayBounds["tool_dock"] = it.boundsInRoot() }
+                    .graphicsLayer { alpha = dockAlpha }
                     .border(1.dp, StudioBorder, RoundedCornerShape(16.dp)),
                 shape = RoundedCornerShape(16.dp),
                 color = StudioSurface,
                 tonalElevation = 0.dp,
             ) {
                 Column(
-                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                    modifier = Modifier.padding(vertical = 4.dp, horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    ToolDockButtons(state, viewModel, vertical = true, showLayers = true)
+                    ToolDockButtons(state, viewModel, vertical = true)
                 }
             }
         } else {
@@ -474,7 +475,9 @@ fun ChromaStudioScreen(viewModel: CanvasViewModel) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(bottom = 10.dp, start = 8.dp, end = 8.dp)
+                    .padding(bottom = 8.dp, start = 8.dp, end = 8.dp)
+                    .onGloballyPositioned { overlayBounds["tool_dock"] = it.boundsInRoot() }
+                    .graphicsLayer { alpha = dockAlpha }
                     .border(1.dp, StudioBorder, RoundedCornerShape(16.dp)),
                 shape = RoundedCornerShape(16.dp),
                 color = StudioSurface,
@@ -486,14 +489,13 @@ fun ChromaStudioScreen(viewModel: CanvasViewModel) {
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ToolDockButtons(state, viewModel, vertical = false, showLayers = false)
+                    ToolDockButtons(state, viewModel, vertical = false)
                 }
             }
         }
 
-        // Floating Contextual Panels (Color / Brush Settings / Layers)
-
-        // Separate Quick Palette Bar directly below the top action bar (Brush tool only)
+        // Compact Quick Palette Bar (Brush tool only)
+        val quickPaletteAlpha by rememberOverlayAlpha("quick_palette", overlayBounds, activeDrawPosInRoot, proximityPx)
         AnimatedVisibility(
             visible = showPaletteQuick,
             enter = fadeIn() + slideInVertically { -it / 2 },
@@ -502,15 +504,22 @@ fun ChromaStudioScreen(viewModel: CanvasViewModel) {
                 .align(Alignment.TopCenter)
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.displayCutout)
-                .padding(top = 64.dp, start = 12.dp, end = 12.dp),
+                .padding(top = 60.dp, start = 8.dp, end = 8.dp),
         ) {
-            QuickPaletteBar(
-                state = state,
-                viewModel = viewModel,
-            )
+            Box(
+                modifier = Modifier
+                    .onGloballyPositioned { overlayBounds["quick_palette"] = it.boundsInRoot() }
+                    .graphicsLayer { alpha = quickPaletteAlpha },
+            ) {
+                QuickPaletteBar(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
-        // Separate Brush / Eraser Quick Bar floating above the bottom dock (Brush & Eraser only)
+        // Compact Quick Brush Bar floating above the bottom dock (Brush & Eraser only)
+        val quickBrushAlpha by rememberOverlayAlpha("quick_brush", overlayBounds, activeDrawPosInRoot, proximityPx)
         AnimatedVisibility(
             visible = showBrushQuick,
             enter = fadeIn() + slideInVertically { it / 2 },
@@ -519,18 +528,26 @@ fun ChromaStudioScreen(viewModel: CanvasViewModel) {
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(
-                    start = 12.dp,
-                    end = 12.dp,
-                    bottom = if (isWide) 14.dp else 68.dp,
+                    start = 10.dp,
+                    end = 10.dp,
+                    bottom = if (isWide) 10.dp else 64.dp,
                 )
-                .widthIn(max = 360.dp),
+                .widthIn(max = 340.dp),
         ) {
-            QuickBrushBar(
-                state = state,
-                viewModel = viewModel,
-            )
+            Box(
+                modifier = Modifier
+                    .onGloballyPositioned { overlayBounds["quick_brush"] = it.boundsInRoot() }
+                    .graphicsLayer { alpha = quickBrushAlpha },
+            ) {
+                QuickBrushBar(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
+        // Floating Contextual Panels (Color / Brush Settings / Layers)
+        val activePanelAlpha by rememberOverlayAlpha("active_panel", overlayBounds, activeDrawPosInRoot, proximityPx)
         AnimatedVisibility(
             visible = panelVisible,
             enter = if (isWide) fadeIn() + slideInHorizontally { it / 2 } else fadeIn() + slideInVertically { it / 2 },
@@ -539,18 +556,20 @@ fun ChromaStudioScreen(viewModel: CanvasViewModel) {
                 Modifier
                     .align(Alignment.CenterEnd)
                     .windowInsetsPadding(WindowInsets.displayCutout)
-                    .padding(end = 12.dp, top = 64.dp, bottom = 20.dp)
+                    .padding(end = 12.dp, top = 64.dp, bottom = 16.dp)
                     .widthIn(max = 330.dp)
             } else {
                 Modifier
                     .align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(start = 10.dp, end = 10.dp, bottom = 68.dp)
+                    .padding(start = 10.dp, end = 10.dp, bottom = 64.dp)
                     .fillMaxWidth()
                     .widthIn(max = 420.dp)
             }).graphicsLayer {
+                alpha = activePanelAlpha * if (hasActivePanel && backProgress > 0f) {
+                    1f - (backProgress * 0.45f)
+                } else 1f
                 if (hasActivePanel && backProgress > 0f) {
-                    alpha = 1f - (backProgress * 0.45f)
                     if (isWide) {
                         translationX = backProgress * 56f
                     } else {
@@ -559,6 +578,9 @@ fun ChromaStudioScreen(viewModel: CanvasViewModel) {
                 }
             },
         ) {
+            Box(
+                modifier = Modifier.onGloballyPositioned { overlayBounds["active_panel"] = it.boundsInRoot() },
+            ) {
             when (state.activePanel) {
                 ActivePanel.COLOR -> ColorPanel(
                     format = state.colorFormat,
@@ -600,6 +622,9 @@ fun ChromaStudioScreen(viewModel: CanvasViewModel) {
 
                 ActivePanel.LAYERS -> LayersPanel(
                     layers = state.layers,
+                    layerThumbs = state.layerThumbs,
+                    canvasWidth = state.canvasWidth,
+                    canvasHeight = state.canvasHeight,
                     activeLayerId = state.activeLayerId,
                     bgTransparent = state.bgTransparent,
                     onAddLayer = viewModel::addLayer,
@@ -618,6 +643,7 @@ fun ChromaStudioScreen(viewModel: CanvasViewModel) {
                 )
 
                 else -> Unit
+            }
             }
         }
 
@@ -641,31 +667,52 @@ private fun ToolDockButtons(
     state: ChromaUiState,
     viewModel: CanvasViewModel,
     vertical: Boolean,
-    showLayers: Boolean,
 ) {
-    DockIconButton(
-        icon = Icons.Rounded.Brush,
+    // Reordered toolbar: Brush, Eraser, Dropper, Pan, Color, Layers
+    // Re-tapping or long-pressing Brush/Eraser opens its settings directly (no dedicated Settings button)
+    DockToolButton(
+        icon = StudioIcons.Brush,
         desc = stringResource(R.string.tool_brush),
         selected = state.tool == ToolType.BRUSH,
         tag = "tool_brush",
-        onClick = { viewModel.selectTool(ToolType.BRUSH) },
+        onClick = {
+            if (state.tool == ToolType.BRUSH) {
+                viewModel.togglePanel(ActivePanel.BRUSH_SETTINGS)
+            } else {
+                viewModel.selectTool(ToolType.BRUSH)
+            }
+        },
+        onLongClick = {
+            if (state.tool != ToolType.BRUSH) viewModel.selectTool(ToolType.BRUSH)
+            viewModel.togglePanel(ActivePanel.BRUSH_SETTINGS)
+        },
     )
-    DockIconButton(
-        icon = Icons.Rounded.AutoFixHigh,
+    DockToolButton(
+        icon = StudioIcons.Eraser,
         desc = stringResource(R.string.tool_eraser),
         selected = state.tool == ToolType.ERASER,
         tag = "tool_eraser",
-        onClick = { viewModel.selectTool(ToolType.ERASER) },
+        onClick = {
+            if (state.tool == ToolType.ERASER) {
+                viewModel.togglePanel(ActivePanel.BRUSH_SETTINGS)
+            } else {
+                viewModel.selectTool(ToolType.ERASER)
+            }
+        },
+        onLongClick = {
+            if (state.tool != ToolType.ERASER) viewModel.selectTool(ToolType.ERASER)
+            viewModel.togglePanel(ActivePanel.BRUSH_SETTINGS)
+        },
     )
     DockIconButton(
-        icon = Icons.Rounded.Colorize,
+        icon = StudioIcons.Colorize,
         desc = stringResource(R.string.tool_eyedropper),
         selected = state.tool == ToolType.EYEDROPPER,
         tag = "tool_eyedropper",
         onClick = { viewModel.selectTool(ToolType.EYEDROPPER) },
     )
     DockIconButton(
-        icon = Icons.Rounded.OpenWith,
+        icon = StudioIcons.OpenWith,
         desc = stringResource(R.string.tool_pan),
         selected = state.tool == ToolType.PAN,
         tag = "tool_pan",
@@ -685,6 +732,7 @@ private fun ToolDockButtons(
             .clip(RoundedCornerShape(12.dp))
             .background(if (state.activePanel == ActivePanel.COLOR) StudioAccentSoft else Color.Transparent)
             .clickable { viewModel.togglePanel(ActivePanel.COLOR) }
+            .semantics { contentDescription = "Color" }
             .testTag("panel_color_button"),
         contentAlignment = Alignment.Center,
     ) {
@@ -702,21 +750,12 @@ private fun ToolDockButtons(
     }
 
     DockIconButton(
-        icon = Icons.Rounded.Tune,
-        desc = stringResource(R.string.action_settings),
-        selected = state.activePanel == ActivePanel.BRUSH_SETTINGS,
-        tag = "panel_settings_button",
-        onClick = { viewModel.togglePanel(ActivePanel.BRUSH_SETTINGS) },
+        icon = StudioIcons.Layers,
+        desc = stringResource(R.string.action_layers),
+        selected = state.activePanel == ActivePanel.LAYERS,
+        tag = "panel_layers_button",
+        onClick = { viewModel.togglePanel(ActivePanel.LAYERS) },
     )
-    if (showLayers) {
-        DockIconButton(
-            icon = Icons.Rounded.Layers,
-            desc = stringResource(R.string.action_layers),
-            selected = state.activePanel == ActivePanel.LAYERS,
-            tag = "panel_layers_button",
-            onClick = { viewModel.togglePanel(ActivePanel.LAYERS) },
-        )
-    }
 }
 
 @Composable
@@ -736,10 +775,9 @@ private fun QuickBrushBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
-            // Precision Size slider row with - / + steppers
             QuickPrecisionSliderRow(
                 label = "${active.size.toInt()}px",
                 value = active.size,
@@ -751,7 +789,6 @@ private fun QuickBrushBar(
                 onInc = { viewModel.adjustBrushSize(1f) },
                 onValueChange = { v -> viewModel.updateActiveBrushSettings { it.copy(size = v) } },
             )
-            // Precision Opacity slider row with - / + steppers
             QuickPrecisionSliderRow(
                 label = "${(active.opacity * 100).toInt()}%",
                 value = active.opacity,
@@ -767,6 +804,7 @@ private fun QuickBrushBar(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QuickPrecisionSliderRow(
     label: String,
@@ -779,24 +817,46 @@ private fun QuickPrecisionSliderRow(
     onInc: () -> Unit,
     onValueChange: (Float) -> Unit,
 ) {
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = StudioText,
+        activeTrackColor = MaterialTheme.colorScheme.primary,
+        inactiveTrackColor = StudioSliderTrack,
+    )
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         QuickStepChip(label = "−", tag = decTag, onClick = onDec)
         Slider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
             valueRange = valueRange,
+            colors = sliderColors,
+            thumb = {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(StudioText)
+                        .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                )
+            },
+            track = { sliderState ->
+                SliderDefaults.Track(
+                    sliderState = sliderState,
+                    colors = sliderColors,
+                    drawStopIndicator = null,
+                    thumbTrackGapSize = 2.dp,
+                    modifier = Modifier.height(10.dp),
+                )
+            },
             modifier = Modifier
                 .weight(1f)
+                .height(32.dp)
                 .testTag(sliderTag),
-            colors = SliderDefaults.colors(
-                thumbColor = StudioText,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = StudioSurfaceHigh,
-            ),
         )
         QuickStepChip(label = "+", tag = incTag, onClick = onInc)
         Text(
@@ -804,7 +864,10 @@ private fun QuickPrecisionSliderRow(
             color = StudioText,
             fontSize = 11.sp,
             fontFamily = FontFamily.Monospace,
-            modifier = Modifier.width(38.dp),
+            textAlign = TextAlign.End,
+            modifier = Modifier
+                .width(34.dp)
+                .padding(end = 2.dp),
         )
     }
 }
@@ -823,7 +886,7 @@ private fun QuickPaletteBar(
         Row(
             modifier = Modifier
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(horizontal = 3.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(0.dp),
         ) {
@@ -848,7 +911,7 @@ private fun QuickStepChip(
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .size(30.dp)
+            .size(26.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(StudioSurfaceHigh)
             .clickable(onClick = onClick)
@@ -858,8 +921,44 @@ private fun QuickStepChip(
         Text(
             text = label,
             color = StudioText,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontFamily = FontFamily.Monospace,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DockToolButton(
+    icon: ImageVector,
+    desc: String,
+    selected: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) StudioAccentSoft else Color.Transparent)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true),
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .semantics { contentDescription = desc }
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) MaterialTheme.colorScheme.primary else StudioText,
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -887,3 +986,19 @@ private fun DockIconButton(
         )
     }
 }
+
+@Composable
+private fun rememberOverlayAlpha(
+    key: String,
+    boundsMap: Map<String, Rect>,
+    activeDrawPos: Offset?,
+    proximityPx: Float,
+) = animateFloatAsState(
+    targetValue = if (activeDrawPos != null && boundsMap[key]?.inflate(proximityPx)?.contains(activeDrawPos) == true) {
+        0f
+    } else {
+        1f
+    },
+    animationSpec = tween(durationMillis = if (activeDrawPos != null) 110 else 160),
+    label = "hud_alpha_$key",
+)

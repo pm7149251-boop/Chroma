@@ -1,5 +1,7 @@
 package com.example.ui.panels
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,25 +10,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.GridOn
-import androidx.compose.material.icons.rounded.LayersClear
-import androidx.compose.material.icons.rounded.MergeType
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
+import com.example.ui.theme.StudioIcons
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -45,23 +39,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.model.BlendMode
 import com.example.model.LayerState
-import com.example.ui.theme.StudioAccentSoft
 import com.example.ui.theme.StudioBorder
+import com.example.ui.theme.StudioLayerCard
+import com.example.ui.theme.StudioLayerCardBorder
 import com.example.ui.theme.StudioSurface
 import com.example.ui.theme.StudioSurfaceHigh
 import com.example.ui.theme.StudioText
@@ -71,6 +73,9 @@ import kotlin.math.roundToInt
 @Composable
 fun LayersPanel(
     layers: List<LayerState>,
+    layerThumbs: Map<Int, ImageBitmap>,
+    canvasWidth: Int,
+    canvasHeight: Int,
     activeLayerId: Int,
     bgTransparent: Boolean,
     onAddLayer: () -> Unit,
@@ -98,10 +103,14 @@ fun LayersPanel(
     val displayLayers = remember(layers) { layers.asReversed() }
     var draggingLayerId by remember { mutableStateOf<Int?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    val defaultRowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
-    val rowSpacingPx = with(LocalDensity.current) { 4.dp.toPx() }
+    val defaultRowHeightPx = with(LocalDensity.current) { 58.dp.toPx() }
+    val rowSpacingPx = with(LocalDensity.current) { 6.dp.toPx() }
     var measuredRowHeightPx by remember { mutableIntStateOf(0) }
     val effectiveRowStepPx = (if (measuredRowHeightPx > 0) measuredRowHeightPx.toFloat() else defaultRowHeightPx) + rowSpacingPx
+
+    val previewRatio = (canvasWidth.toFloat() / canvasHeight.coerceAtLeast(1).toFloat()).coerceIn(0.6f, 1.4f)
+    val previewH = if (previewRatio >= 1f) (38f / previewRatio).coerceIn(26f, 38f).dp else 40.dp
+    val previewW = if (previewRatio >= 1f) 38.dp else (40f * previewRatio).coerceIn(26f, 40f).dp
 
     Surface(
         modifier = modifier
@@ -134,7 +143,7 @@ fun LayersPanel(
                         modifier = Modifier.testTag("toggle_bg_transparent"),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.GridOn,
+                            imageVector = StudioIcons.GridOn,
                             contentDescription = "Transparency",
                             tint = if (bgTransparent) MaterialTheme.colorScheme.primary else StudioTextMuted,
                             modifier = Modifier.size(18.dp),
@@ -145,7 +154,7 @@ fun LayersPanel(
                         modifier = Modifier.testTag("add_layer_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = StudioIcons.Add,
                             contentDescription = stringResource(R.string.action_add_layer),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp),
@@ -156,7 +165,7 @@ fun LayersPanel(
                         modifier = Modifier.testTag("close_layers_panel"),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = StudioIcons.Close,
                             contentDescription = "Close",
                             tint = StudioTextMuted,
                             modifier = Modifier.size(18.dp),
@@ -182,7 +191,8 @@ fun LayersPanel(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(StudioSurfaceHigh)
+                                .background(StudioLayerCard)
+                                .border(1.dp, StudioLayerCardBorder, RoundedCornerShape(8.dp))
                                 .clickable { blendExpanded = true }
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                                 .testTag("blend_mode_dropdown"),
@@ -238,7 +248,7 @@ fun LayersPanel(
                         modifier = Modifier.testTag("layer_duplicate"),
                     ) {
                         Icon(
-                            Icons.Rounded.ContentCopy,
+                            StudioIcons.ContentCopy,
                             contentDescription = stringResource(R.string.action_duplicate),
                             tint = StudioText,
                             modifier = Modifier.size(18.dp),
@@ -250,7 +260,7 @@ fun LayersPanel(
                         modifier = Modifier.testTag("layer_merge_down"),
                     ) {
                         Icon(
-                            Icons.Rounded.MergeType,
+                            StudioIcons.MergeType,
                             contentDescription = stringResource(R.string.action_merge_down),
                             tint = if (activeIndex > 0) StudioText else StudioTextMuted.copy(alpha = 0.3f),
                             modifier = Modifier.size(18.dp),
@@ -261,7 +271,7 @@ fun LayersPanel(
                         modifier = Modifier.testTag("layer_clear"),
                     ) {
                         Icon(
-                            Icons.Rounded.LayersClear,
+                            StudioIcons.LayersClear,
                             contentDescription = stringResource(R.string.action_clear),
                             tint = StudioText,
                             modifier = Modifier.size(18.dp),
@@ -273,7 +283,7 @@ fun LayersPanel(
                         modifier = Modifier.testTag("layer_delete"),
                     ) {
                         Icon(
-                            Icons.Rounded.DeleteOutline,
+                            StudioIcons.DeleteOutline,
                             contentDescription = stringResource(R.string.action_delete),
                             tint = if (layers.size > 1) StudioText else StudioTextMuted.copy(alpha = 0.3f),
                             modifier = Modifier.size(18.dp),
@@ -282,21 +292,27 @@ fun LayersPanel(
                 }
             }
 
-            // Draggable layer stack
+            // High-contrast draggable layer stack
+            val selectedBg = MaterialTheme.colorScheme.primary
+                .copy(alpha = 0.18f)
+                .compositeOver(StudioLayerCard)
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 260.dp)
+                    .heightIn(max = 268.dp)
                     .verticalScroll(
                         state = rememberScrollState(),
                         enabled = draggingLayerId == null,
                     ),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 displayLayers.forEachIndexed { displayIdx, layer ->
                     val selected = layer.id == activeLayerId
                     val isDragging = draggingLayerId == layer.id
                     val isAnyDragging = draggingLayerId != null
+                    val rowShape = RoundedCornerShape(12.dp)
+                    val thumb = layerThumbs[layer.id]
 
                     Row(
                         modifier = Modifier
@@ -314,22 +330,22 @@ fun LayersPanel(
                                 alpha = if (isAnyDragging && !isDragging) 0.65f else 1f
                                 shadowElevation = if (isDragging) 14f else 0f
                             }
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected || isDragging) StudioAccentSoft else StudioSurfaceHigh)
+                            .clip(rowShape)
+                            .background(if (selected || isDragging) selectedBg else StudioLayerCard)
                             .border(
-                                width = if (selected || isDragging) 1.dp else 0.dp,
-                                color = if (selected || isDragging) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                shape = RoundedCornerShape(10.dp),
+                                width = if (selected || isDragging) 1.5.dp else 1.dp,
+                                color = if (selected || isDragging) MaterialTheme.colorScheme.primary else StudioLayerCardBorder,
+                                shape = rowShape,
                             )
                             .clickable { onSelectLayer(layer.id) }
-                            .padding(horizontal = 2.dp, vertical = 2.dp)
+                            .padding(end = 2.dp, top = 3.dp, bottom = 3.dp)
                             .testTag("layer_row_${layer.id}"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Drag handle for manual layer reordering
+                        // 1. Drag handle for manual layer reordering
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(width = 40.dp, height = 48.dp)
                                 .pointerInput(layer.id, displayIdx, displayLayers.size, effectiveRowStepPx) {
                                     detectVerticalDragGestures(
                                         onDragStart = {
@@ -344,7 +360,6 @@ fun LayersPanel(
                                             val deltaSteps = (dragOffsetY / effectiveRowStepPx).roundToInt()
                                             val newDisplayIdx = (displayIdx + deltaSteps)
                                                 .coerceIn(0, displayLayers.lastIndex)
-                                            // Convert reversed display index back to bottom-up engine index
                                             val targetEngineIdx = displayLayers.lastIndex - newDisplayIdx
                                             draggingLayerId = null
                                             dragOffsetY = 0f
@@ -362,39 +377,60 @@ fun LayersPanel(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.DragHandle,
+                                imageVector = StudioIcons.DragHandle,
                                 contentDescription = "Drag layer",
                                 tint = if (isDragging) MaterialTheme.colorScheme.primary else StudioTextMuted,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
 
-                        IconButton(
-                            onClick = { onToggleVisibility(layer.id, !layer.visible) },
-                            modifier = Modifier.testTag("layer_vis_${layer.id}"),
-                        ) {
-                            Icon(
-                                imageVector = if (layer.visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                contentDescription = "Toggle visibility",
-                                tint = if (layer.visible) StudioText else StudioTextMuted.copy(alpha = 0.45f),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                        // 2. Live C++ layer preview thumbnail with checkerboard transparency grid
+                        LayerThumbnail(
+                            bitmap = thumb,
+                            visible = layer.visible,
+                            modifier = Modifier
+                                .size(width = previewW, height = previewH)
+                                .testTag("layer_preview_${layer.id}"),
+                        )
 
-                        Column(modifier = Modifier.weight(1f)) {
+                        Spacer(Modifier.width(10.dp))
+
+                        // 3. Layer name + blend mode & opacity
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .alpha(if (layer.visible) 1f else 0.55f),
+                        ) {
                             Text(
                                 text = layer.name,
                                 color = StudioText,
                                 fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = "${layer.blendMode.label} · ${(layer.opacity * 100).toInt()}%",
                                 color = StudioTextMuted,
                                 fontSize = 10.sp,
+                                maxLines = 1,
                             )
                         }
 
+                        // 4. Eye visibility toggle (right side, just left of edit name)
+                        IconButton(
+                            onClick = { onToggleVisibility(layer.id, !layer.visible) },
+                            modifier = Modifier.testTag("layer_vis_${layer.id}"),
+                        ) {
+                            Icon(
+                                imageVector = if (layer.visible) StudioIcons.Visibility else StudioIcons.VisibilityOff,
+                                contentDescription = "Toggle visibility",
+                                tint = if (layer.visible) StudioText else StudioTextMuted.copy(alpha = 0.5f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+
+                        // 5. Edit name button
                         IconButton(
                             onClick = {
                                 renameTarget = layer
@@ -403,7 +439,7 @@ fun LayersPanel(
                             modifier = Modifier.testTag("layer_rename_${layer.id}"),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Edit,
+                                imageVector = StudioIcons.Edit,
                                 contentDescription = stringResource(R.string.action_rename),
                                 tint = StudioTextMuted,
                                 modifier = Modifier.size(16.dp),
@@ -418,7 +454,7 @@ fun LayersPanel(
     renameTarget?.let { target ->
         ChromaDialog(
             title = stringResource(R.string.action_rename),
-            icon = Icons.Rounded.Edit,
+            icon = StudioIcons.Edit,
             onDismiss = { renameTarget = null },
             confirmLabel = stringResource(R.string.action_save),
             confirmTag = "confirm_rename_layer",
@@ -437,6 +473,52 @@ fun LayersPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("rename_layer_input"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LayerThumbnail(
+    bitmap: ImageBitmap?,
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val thumbShape = RoundedCornerShape(7.dp)
+    Box(
+        modifier = modifier
+            .alpha(if (visible) 1f else 0.45f)
+            .clip(thumbShape)
+            .border(1.dp, StudioLayerCardBorder, thumbShape),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cell = 6.dp.toPx()
+            val light = Color(0xFFD6D6DC)
+            val dark = Color(0xFFB4B4BE)
+            var y = 0f
+            var row = 0
+            while (y < size.height) {
+                var x = 0f
+                var col = 0
+                while (x < size.width) {
+                    drawRect(
+                        color = if ((row + col) % 2 == 0) light else dark,
+                        topLeft = Offset(x, y),
+                        size = Size(cell, cell),
+                    )
+                    x += cell
+                    col++
+                }
+                y += cell
+                row++
+            }
+        }
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }

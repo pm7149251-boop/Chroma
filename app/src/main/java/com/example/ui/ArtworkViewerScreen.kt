@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,18 +35,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.RestoreFromTrash
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Unarchive
+import com.example.ui.theme.StudioIcons
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -144,7 +134,7 @@ fun ArtworkViewerScreen(viewModel: CanvasViewModel) {
     val current = items.getOrNull(pagerState.currentPage) ?: items.first()
     val backDir = if (backSwipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(StudioDesk)
@@ -157,6 +147,7 @@ fun ArtworkViewerScreen(viewModel: CanvasViewModel) {
                 clip = backProgress > 0.01f
             },
     ) {
+        val isWide = maxWidth >= 700.dp
         // Swipeable full-screen viewer with smooth pinch-to-zoom & pan
         HorizontalPager(
             state = pagerState,
@@ -184,7 +175,7 @@ fun ArtworkViewerScreen(viewModel: CanvasViewModel) {
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.displayCutout)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = if (isWide) 24.dp else 12.dp, vertical = 8.dp),
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 // Separate standalone Back button on top-left
@@ -201,7 +192,7 @@ fun ArtworkViewerScreen(viewModel: CanvasViewModel) {
                         modifier = Modifier.testTag("viewer_back"),
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = StudioIcons.ArrowBack,
                             contentDescription = stringResource(R.string.action_back),
                             tint = StudioText,
                             modifier = Modifier.size(20.dp),
@@ -248,7 +239,7 @@ fun ArtworkViewerScreen(viewModel: CanvasViewModel) {
             ) {
                 if (current.trashed) {
                     ViewerLabeledAction(
-                        icon = Icons.Rounded.RestoreFromTrash,
+                        icon = StudioIcons.RestoreFromTrash,
                         label = stringResource(R.string.action_restore),
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = StudioDesk,
@@ -256,7 +247,7 @@ fun ArtworkViewerScreen(viewModel: CanvasViewModel) {
                         onClick = { viewModel.restoreArtwork(current.id) },
                     )
                     ViewerLabeledAction(
-                        icon = Icons.Rounded.DeleteForever,
+                        icon = StudioIcons.DeleteForever,
                         label = stringResource(R.string.action_delete_forever),
                         containerColor = StudioDanger,
                         contentColor = StudioText,
@@ -265,7 +256,7 @@ fun ArtworkViewerScreen(viewModel: CanvasViewModel) {
                     )
                 } else {
                     ViewerLabeledAction(
-                        icon = Icons.Rounded.Share,
+                        icon = StudioIcons.Share,
                         label = stringResource(R.string.action_share),
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = StudioDesk,
@@ -273,7 +264,7 @@ fun ArtworkViewerScreen(viewModel: CanvasViewModel) {
                         onClick = { viewModel.shareArtwork(context, current) },
                     )
                     ViewerLabeledAction(
-                        icon = Icons.Rounded.Edit,
+                        icon = StudioIcons.Edit,
                         label = stringResource(R.string.action_edit),
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = StudioDesk,
@@ -294,7 +285,7 @@ fun ArtworkViewerScreen(viewModel: CanvasViewModel) {
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
+                                    imageVector = StudioIcons.MoreVert,
                                     contentDescription = stringResource(R.string.action_menu),
                                     tint = StudioDesk,
                                     modifier = Modifier.size(22.dp),
@@ -316,7 +307,7 @@ fun ArtworkViewerScreen(viewModel: CanvasViewModel) {
                                     },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Rounded.PushPin,
+                                            imageVector = StudioIcons.PushPin,
                                             contentDescription = null,
                                             tint = if (current.pinned) MaterialTheme.colorScheme.primary else StudioTextMuted,
                                             modifier = Modifier.size(18.dp),
@@ -331,28 +322,6 @@ fun ArtworkViewerScreen(viewModel: CanvasViewModel) {
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            text = stringResource(if (current.archived) R.string.action_unarchive else R.string.action_archive),
-                                            color = StudioText,
-                                            fontSize = 13.sp,
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = if (current.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive,
-                                            contentDescription = null,
-                                            tint = StudioTextMuted,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    },
-                                    onClick = {
-                                        moreExpanded = false
-                                        viewModel.toggleArchiveArtwork(current.id)
-                                    },
-                                    modifier = Modifier.testTag("viewer_archive"),
-                                )
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
                                             text = stringResource(R.string.action_duplicate),
                                             color = StudioText,
                                             fontSize = 13.sp,
@@ -360,7 +329,7 @@ fun ArtworkViewerScreen(viewModel: CanvasViewModel) {
                                     },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Rounded.ContentCopy,
+                                            imageVector = StudioIcons.ContentCopy,
                                             contentDescription = null,
                                             tint = StudioTextMuted,
                                             modifier = Modifier.size(18.dp),
@@ -375,6 +344,50 @@ fun ArtworkViewerScreen(viewModel: CanvasViewModel) {
                                 DropdownMenuItem(
                                     text = {
                                         Text(
+                                            text = stringResource(R.string.action_share),
+                                            color = StudioText,
+                                            fontSize = 13.sp,
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = StudioIcons.Share,
+                                            contentDescription = null,
+                                            tint = StudioTextMuted,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        moreExpanded = false
+                                        viewModel.shareArtwork(context, current)
+                                    },
+                                    modifier = Modifier.testTag("viewer_more_share"),
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = stringResource(if (current.archived) R.string.action_unarchive else R.string.action_archive),
+                                            color = StudioText,
+                                            fontSize = 13.sp,
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (current.archived) StudioIcons.Unarchive else StudioIcons.Archive,
+                                            contentDescription = null,
+                                            tint = StudioTextMuted,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        moreExpanded = false
+                                        viewModel.toggleArchiveArtwork(current.id)
+                                    },
+                                    modifier = Modifier.testTag("viewer_archive"),
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
                                             text = stringResource(R.string.action_trash),
                                             color = StudioDanger,
                                             fontSize = 13.sp,
@@ -382,7 +395,7 @@ fun ArtworkViewerScreen(viewModel: CanvasViewModel) {
                                     },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Rounded.Delete,
+                                            imageVector = StudioIcons.Delete,
                                             contentDescription = null,
                                             tint = StudioDanger,
                                             modifier = Modifier.size(18.dp),
@@ -404,7 +417,7 @@ fun ArtworkViewerScreen(viewModel: CanvasViewModel) {
     if (confirmPermanentDelete) {
         ChromaDialog(
             title = stringResource(R.string.action_delete_forever),
-            icon = Icons.Rounded.DeleteForever,
+            icon = StudioIcons.DeleteForever,
             destructive = true,
             onDismiss = { confirmPermanentDelete = false },
             confirmLabel = stringResource(R.string.action_delete_forever),

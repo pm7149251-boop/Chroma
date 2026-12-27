@@ -396,6 +396,7 @@ uniform vec2 uViewportSize;
 uniform vec2 uCanvasSize;
 uniform vec2 uPan;
 uniform float uZoom;
+uniform float uRotation;
 uniform int uShowBgChecker;
 uniform vec3 uBgColor;
 
@@ -405,7 +406,11 @@ void main() {
     // Convert screen UV (bottom-left) to top-left pixel coordinates
     vec2 screenPx = vec2(vUv.x * uViewportSize.x, (1.0 - vUv.y) * uViewportSize.y);
     vec2 viewCenter = uViewportSize * 0.5;
-    vec2 canvasPx = (screenPx - viewCenter - uPan) / uZoom + uCanvasSize * 0.5;
+    vec2 delta = screenPx - viewCenter - uPan;
+    float cs = cos(-uRotation);
+    float sn = sin(-uRotation);
+    vec2 unrot = vec2(delta.x * cs - delta.y * sn, delta.x * sn + delta.y * cs);
+    vec2 canvasPx = unrot / uZoom + uCanvasSize * 0.5;
 
     // Neutral dark studio desk
     vec3 desk = vec3(0.078, 0.078, 0.086);

@@ -45,19 +45,21 @@ fun EyedropperLoupe(
     val density = LocalDensity.current
     val loupeSizeDp = 112.dp
     val loupeSizePx = with(density) { loupeSizeDp.toPx() }
+    val labelHeightPx = with(density) { 28.dp.toPx() }
+    val totalHeightPx = loupeSizePx + labelHeightPx
     val verticalOffsetPx = with(density) { 108.dp.toPx() }
 
     val centerColor = Color(loupe.centerArgb)
     val hexText = String.format("#%06X", loupe.centerArgb and 0xFFFFFF)
 
-    // Keep loupe safely inside viewport and comfortably above the finger
+    // Keep loupe + top hex label safely inside viewport and comfortably above the finger
     val rawX = loupe.screenX - loupeSizePx * 0.5f
     val clampedX = rawX.coerceIn(12f, (maxWidthPx - loupeSizePx - 12f).coerceAtLeast(12f))
-    val preferAbove = loupe.screenY - verticalOffsetPx - loupeSizePx * 0.5f
+    val preferAbove = loupe.screenY - verticalOffsetPx - loupeSizePx * 0.5f - labelHeightPx
     val clampedY = if (preferAbove >= 48f) {
         preferAbove
     } else {
-        (loupe.screenY + verticalOffsetPx * 0.55f).coerceAtMost(maxHeightPx - loupeSizePx - 48f)
+        (loupe.screenY + verticalOffsetPx * 0.55f).coerceAtMost(maxHeightPx - totalHeightPx - 48f)
     }
 
     Column(
@@ -65,6 +67,22 @@ fun EyedropperLoupe(
             .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(StudioSurfaceSolid)
+                .border(1.dp, StudioBorder, RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+        ) {
+            Text(
+                text = hexText,
+                color = StudioText,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
         Box(
             modifier = Modifier
                 .size(loupeSizeDp)
@@ -111,22 +129,6 @@ fun EyedropperLoupe(
                     style = Stroke(width = 1.6f),
                 )
             }
-        }
-        Spacer(Modifier.height(4.dp))
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(StudioSurfaceSolid)
-                .border(1.dp, StudioBorder, RoundedCornerShape(8.dp))
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-        ) {
-            Text(
-                text = hexText,
-                color = StudioText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-            )
         }
     }
 }

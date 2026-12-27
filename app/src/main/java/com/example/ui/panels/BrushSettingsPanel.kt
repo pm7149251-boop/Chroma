@@ -22,12 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Brush
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
+import com.example.ui.theme.StudioIcons
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +57,7 @@ import com.example.model.BuiltInPresets
 import com.example.model.PressureMode
 import com.example.model.TipShape
 import com.example.ui.theme.StudioBorder
+import com.example.ui.theme.StudioSliderTrack
 import com.example.ui.theme.StudioSurface
 import com.example.ui.theme.StudioSurfaceHigh
 import com.example.ui.theme.StudioText
@@ -145,7 +141,7 @@ fun BrushSettingsPanel(
                         modifier = Modifier.testTag("save_preset_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = StudioIcons.Add,
                             contentDescription = "Save preset",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp),
@@ -156,7 +152,7 @@ fun BrushSettingsPanel(
                         modifier = Modifier.testTag("close_brush_panel"),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = StudioIcons.Close,
                             contentDescription = "Close",
                             tint = StudioTextMuted,
                             modifier = Modifier.size(18.dp),
@@ -212,7 +208,7 @@ fun BrushSettingsPanel(
                                     modifier = Modifier.testTag("delete_preset_${preset.id}"),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        imageVector = StudioIcons.DeleteOutline,
                                         contentDescription = "Delete preset",
                                         tint = contentColor,
                                         modifier = Modifier.size(16.dp),
@@ -525,7 +521,7 @@ fun BrushSettingsPanel(
     if (showSaveDialog) {
         ChromaDialog(
             title = stringResource(R.string.label_presets),
-            icon = Icons.Rounded.Brush,
+            icon = StudioIcons.Brush,
             onDismiss = { showSaveDialog = false },
             confirmLabel = stringResource(R.string.action_save),
             confirmTag = "confirm_save_preset",
@@ -639,7 +635,7 @@ internal fun CompactSlider(
             colors = SliderDefaults.colors(
                 thumbColor = StudioText,
                 activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = StudioSurfaceHigh,
+                inactiveTrackColor = StudioSliderTrack,
             ),
         )
     }
@@ -660,7 +656,7 @@ internal fun ChromaSwitch(
         onCheckedChange = onCheckedChange,
         thumbContent = {
             Icon(
-                imageVector = if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
+                imageVector = if (checked) StudioIcons.Check else StudioIcons.Close,
                 contentDescription = null,
                 modifier = Modifier.size(SwitchDefaults.IconSize),
             )

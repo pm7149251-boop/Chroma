@@ -60,8 +60,14 @@ object NativeEngine {
     external fun pointerMove(x: Float, y: Float, pressure: Float, tilt: Float, orientation: Float)
     external fun pointerUp(x: Float, y: Float)
     external fun pointerCancel()
+    external fun beginTempEyedropper(x: Float, y: Float)
+    external fun moveTempEyedropper(x: Float, y: Float)
+    external fun endTempEyedropper()
     external fun panBy(dx: Float, dy: Float)
     external fun zoomAt(scale: Float, pivotX: Float, pivotY: Float)
+    external fun rotateBy(deltaRad: Float, pivotX: Float, pivotY: Float)
+    external fun setRotation(angleRad: Float)
+    external fun resetRotation()
     external fun fitToView()
     external fun setZoom(zoom: Float)
 
@@ -89,6 +95,8 @@ object NativeEngine {
     external fun getCanvasMetrics(): IntArray
     external fun getLayerInts(): IntArray
     external fun getLayerNames(): Array<String>
+    external fun getLayerThumbVersion(): Long
+    external fun getLayerThumb(layerId: Int): IntArray?
     external fun consumePickedColor(): FloatArray?
     external fun getLoupeState(): IntArray?
     external fun loadCanvasFromBitmap(bitmap: Bitmap, bgTransparent: Boolean): Boolean

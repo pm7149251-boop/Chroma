@@ -16,6 +16,8 @@
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep JNI native bridge methods intact when R8 minification runs
+-keep class com.example.engine.NativeEngine {
+    *;
+}
+

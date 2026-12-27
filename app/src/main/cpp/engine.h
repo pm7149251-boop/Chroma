@@ -10,6 +10,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace chroma {
@@ -53,6 +54,7 @@ struct EngineStateSnapshot {
     float zoom = 1.0f;
     float panX = 0.0f;
     float panY = 0.0f;
+    float rotation = 0.0f;
     bool bgTransparent = false;
     uint32_t bgColorArgb = 0xFFFFFFFFu;
     std::vector<LayerInfo> layers;
@@ -86,10 +88,16 @@ public:
                      float tilt = 0.0f, float orientation = 0.0f);
     void pointerUp(float screenX, float screenY);
     void pointerCancel();
+    void beginTempEyedropper(float screenX, float screenY);
+    void moveTempEyedropper(float screenX, float screenY);
+    void endTempEyedropper();
 
     // Viewport navigation
     void panBy(float dx, float dy);
     void zoomAt(float scaleFactor, float pivotScreenX, float pivotScreenY);
+    void rotateBy(float deltaRad, float pivotScreenX, float pivotScreenY);
+    void setRotation(float angleRad);
+    void resetRotation();
     void fitToView();
     void setZoom(float zoom);
 
@@ -119,12 +127,15 @@ public:
                           uint32_t& outCenterArgb, std::vector<uint32_t>& outPixels);
     bool exportCanvasRgba(int& outW, int& outH, std::vector<uint8_t>& outRgba);
     bool requestDocumentCapture(SerializedDocument& outDoc);
+    uint64_t layerThumbVersion() const;
+    bool getLayerThumb(int layerId, std::vector<uint32_t>& outArgb) const;
 
     // Lightweight version counter for Compose state polling
     uint64_t stateVersion() const;
 
 private:
     static constexpr int kTileSize = 128;
+    static constexpr int kLayerThumbSize = 48;
     static constexpr size_t kMaxUndoSteps = 40;
     static constexpr size_t kMaxUndoBytes = 96u * 1024u * 1024u;
 
@@ -209,6 +220,7 @@ private:
     void beginStructuralUndo(UndoEntry& entry);
     void finishStructuralUndo(UndoEntry&& entry);
     void pickColorAt(float screenX, float screenY);
+    void refreshLayerThumbnails();
     void publishStateSnapshot();
 
     void handleStrokeDown(float sx, float sy, float pressure, float tilt, float orientation);
@@ -291,7 +303,14 @@ private:
     GLuint m_preStrokeFbo = 0;
     GLuint m_strokeTex = 0;
     GLuint m_strokeFbo = 0;
+    GLuint m_thumbTex = 0;
+    GLuint m_thumbFbo = 0;
     bool m_compositeDirty = true;
+    bool m_layerThumbsDirty = true;
+
+    mutable std::mutex m_thumbMutex;
+    std::unordered_map<int, std::vector<uint32_t>> m_layerThumbs;
+    uint64_t m_layerThumbsVersion = 0;
 
     // Document layers
     std::vector<Layer> m_layers;
@@ -328,7 +347,11 @@ private:
     float m_zoom = 1.0f;
     float m_panX = 0.0f;
     float m_panY = 0.0f;
+    float m_rotation = 0.0f; // radians
     bool m_needsInitialFit = true;
+
+    // Temporary hold-to-dropper state (does not change m_tool)
+    bool m_tempEyedropperActive = false;
 
     // Pointer cursor overlay state
     bool m_cursorVisible = false;

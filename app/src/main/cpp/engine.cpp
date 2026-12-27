@@ -249,6 +249,7 @@ void ChromaEngine::createCanvasInternal(int w, int h) {
     m_activeLayerId = base.id;
 
     m_compositeDirty = true;
+    m_layerThumbsDirty = true;
     m_needsInitialFit = true;
     fitToView();
     publishStateSnapshot();
@@ -262,6 +263,7 @@ void ChromaEngine::onSurfaceCreated() {
     initPrograms();
     initGeometry();
     m_brushEngine.initTextures();
+    createTextureAndFbo(kLayerThumbSize, kLayerThumbSize, m_thumbTex, m_thumbFbo);
     m_glReady = true;
 
     createCanvasInternal(m_canvasW, m_canvasH);
@@ -282,6 +284,7 @@ void ChromaEngine::onSurfaceChanged(int width, int height) {
 void ChromaEngine::releaseGL() {
     if (!m_glReady) return;
     destroyCanvasInternal();
+    destroyTextureAndFbo(m_thumbTex, m_thumbFbo);
     m_brushEngine.releaseTextures();
     destroyGeometry();
     destroyPrograms();
@@ -305,8 +308,14 @@ int ChromaEngine::findLayerIndex(int id) const {
 void ChromaEngine::screenToCanvas(float sx, float sy, float& cx, float& cy) const {
     float viewCenterX = static_cast<float>(m_viewportW) * 0.5f;
     float viewCenterY = static_cast<float>(m_viewportH) * 0.5f;
-    cx = (sx - viewCenterX - m_panX) / m_zoom + static_cast<float>(m_canvasW) * 0.5f;
-    cy = (sy - viewCenterY - m_panY) / m_zoom + static_cast<float>(m_canvasH) * 0.5f;
+    float dx = sx - viewCenterX - m_panX;
+    float dy = sy - viewCenterY - m_panY;
+    float cs = std::cos(-m_rotation);
+    float sn = std::sin(-m_rotation);
+    float ux = dx * cs - dy * sn;
+    float uy = dx * sn + dy * cs;
+    cx = ux / m_zoom + static_cast<float>(m_canvasW) * 0.5f;
+    cy = uy / m_zoom + static_cast<float>(m_canvasH) * 0.5f;
 }
 
 void ChromaEngine::markDirtyTiles(int topLeftMinX, int topLeftMinY,
@@ -442,6 +451,10 @@ void ChromaEngine::onDrawFrame() {
         compositeLayers();
     }
 
+    if (m_layerThumbsDirty && !m_strokeActive) {
+        refreshLayerThumbnails();
+    }
+
     // Handle pending flattened RGBA export on GL thread
     {
         bool shouldExport = false;
@@ -511,6 +524,7 @@ void ChromaEngine::onDrawFrame() {
                 static_cast<float>(m_canvasW), static_cast<float>(m_canvasH));
     glUniform2f(glGetUniformLocation(m_progDisplay, "uPan"), m_panX, m_panY);
     glUniform1f(glGetUniformLocation(m_progDisplay, "uZoom"), m_zoom);
+    glUniform1f(glGetUniformLocation(m_progDisplay, "uRotation"), m_rotation);
     glUniform1i(glGetUniformLocation(m_progDisplay, "uShowBgChecker"), m_bgTransparent ? 1 : 0);
     glUniform3f(glGetUniformLocation(m_progDisplay, "uBgColor"), m_bgColor.r, m_bgColor.g, m_bgColor.b);
 
@@ -806,6 +820,7 @@ void ChromaEngine::finalizeStrokeUndo() {
     std::fill(m_dirtyTileFlags.begin(), m_dirtyTileFlags.end(), 0);
 
     if (!entry.tiles.empty()) {
+        m_layerThumbsDirty = true;
         pushUndoEntry(std::move(entry));
     }
 }
@@ -845,6 +860,7 @@ void ChromaEngine::applyTileDiffs(Layer* layer, const std::vector<TileDiff>& til
     }
     glBindTexture(GL_TEXTURE_2D, 0);
     m_compositeDirty = true;
+    m_layerThumbsDirty = true;
 }
 
 void ChromaEngine::applyLayerOrder(const std::vector<int>& order) {
@@ -919,6 +935,7 @@ void ChromaEngine::applyLayerSnapList(const std::vector<LayerSnap>& snaps, int a
         m_activeLayerId = m_layers.back().id;
     }
     m_compositeDirty = true;
+    m_layerThumbsDirty = true;
     publishStateSnapshot();
 }
 
@@ -1018,6 +1035,7 @@ void ChromaEngine::handleStrokeUp(float sx, float sy) {
 
 void ChromaEngine::handleStrokeCancel() {
     m_cursorVisible = false;
+    m_tempEyedropperActive = false;
     {
         std::lock_guard<std::mutex> lock(m_pickMutex);
         if (m_loupeActive) {
@@ -1124,6 +1142,76 @@ void ChromaEngine::pickColorAt(float screenX, float screenY) {
     bumpVersion();
 }
 
+void ChromaEngine::refreshLayerThumbnails() {
+    if (!m_thumbFbo || m_layers.empty()) {
+        m_layerThumbsDirty = false;
+        return;
+    }
+    constexpr int kS = kLayerThumbSize;
+    std::vector<uint8_t> rgba(static_cast<size_t>(kS) * static_cast<size_t>(kS) * 4);
+    std::unordered_map<int, std::vector<uint32_t>> nextThumbs;
+    nextThumbs.reserve(m_layers.size());
+
+    glBindFramebuffer(GL_FRAMEBUFFER, m_thumbFbo);
+    glViewport(0, 0, kS, kS);
+    glDisable(GL_BLEND);
+    glUseProgram(m_progCopy);
+    glUniform1i(glGetUniformLocation(m_progCopy, "uTex"), 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(m_quadVao);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+
+    for (const auto& layer : m_layers) {
+        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glBindTexture(GL_TEXTURE_2D, layer.tex);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glReadPixels(0, 0, kS, kS, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+
+        std::vector<uint32_t> argb(static_cast<size_t>(kS) * static_cast<size_t>(kS));
+        for (int y = 0; y < kS; ++y) {
+            int srcY = kS - 1 - y; // flip GL bottom-left to Android top-left
+            for (int x = 0; x < kS; ++x) {
+                const uint8_t* p = rgba.data() + (static_cast<size_t>(srcY) * kS + x) * 4;
+                uint32_t a = p[3];
+                uint32_t r = 0, g = 0, b = 0;
+                if (a > 0) {
+                    r = std::min(255u, (static_cast<uint32_t>(p[0]) * 255u + a / 2) / a);
+                    g = std::min(255u, (static_cast<uint32_t>(p[1]) * 255u + a / 2) / a);
+                    b = std::min(255u, (static_cast<uint32_t>(p[2]) * 255u + a / 2) / a);
+                }
+                argb[static_cast<size_t>(y) * kS + x] = (a << 24) | (r << 16) | (g << 8) | b;
+            }
+        }
+        nextThumbs.emplace(layer.id, std::move(argb));
+    }
+
+    glBindVertexArray(0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    {
+        std::lock_guard<std::mutex> lock(m_thumbMutex);
+        m_layerThumbs = std::move(nextThumbs);
+        m_layerThumbsVersion++;
+    }
+    m_layerThumbsDirty = false;
+    bumpVersion();
+}
+
+uint64_t ChromaEngine::layerThumbVersion() const {
+    std::lock_guard<std::mutex> lock(m_thumbMutex);
+    return m_layerThumbsVersion;
+}
+
+bool ChromaEngine::getLayerThumb(int layerId, std::vector<uint32_t>& outArgb) const {
+    std::lock_guard<std::mutex> lock(m_thumbMutex);
+    auto it = m_layerThumbs.find(layerId);
+    if (it == m_layerThumbs.end() || it->second.empty()) return false;
+    outArgb = it->second;
+    return true;
+}
+
 void ChromaEngine::publishStateSnapshot() {
     EngineStateSnapshot s;
     s.canvasWidth = m_canvasW;
@@ -1134,6 +1222,7 @@ void ChromaEngine::publishStateSnapshot() {
     s.zoom = m_zoom;
     s.panX = m_panX;
     s.panY = m_panY;
+    s.rotation = m_rotation;
     s.bgTransparent = m_bgTransparent;
     s.bgColorArgb = srgbToArgb8888(m_bgColor, 1.0f);
     s.layers.reserve(m_layers.size());
@@ -1242,6 +1331,7 @@ void ChromaEngine::loadCanvasFromRgba(int width, int height, bool bgTransparent,
                             GL_RGBA, GL_UNSIGNED_BYTE, flipped.data());
             glBindTexture(GL_TEXTURE_2D, 0);
             m_compositeDirty = true;
+            m_layerThumbsDirty = true;
             publishStateSnapshot();
         }
     });
@@ -1289,6 +1379,7 @@ void ChromaEngine::loadProjectDocument(SerializedDocument doc) {
         }
         m_activeLayerId = findLayer(doc.activeLayerId) ? doc.activeLayerId : m_layers.back().id;
         m_compositeDirty = true;
+        m_layerThumbsDirty = true;
         m_needsInitialFit = true;
         fitToView();
         publishStateSnapshot();
@@ -1368,6 +1459,42 @@ void ChromaEngine::pointerCancel() {
     });
 }
 
+void ChromaEngine::beginTempEyedropper(float screenX, float screenY) {
+    std::lock_guard<std::mutex> lock(m_cmdMutex);
+    m_commands.emplace_back([this, screenX, screenY]() {
+        if (m_strokeActive) {
+            Layer* layer = findLayer(m_strokeLayerId);
+            if (layer) {
+                copyTextureToFbo(m_preStrokeTex, layer->fbo);
+                m_compositeDirty = true;
+            }
+            std::fill(m_dirtyTileFlags.begin(), m_dirtyTileFlags.end(), 0);
+            m_strokeActive = false;
+        }
+        m_cursorVisible = false;
+        m_tempEyedropperActive = true;
+        pickColorAt(screenX, screenY);
+    });
+}
+
+void ChromaEngine::moveTempEyedropper(float screenX, float screenY) {
+    std::lock_guard<std::mutex> lock(m_cmdMutex);
+    m_commands.emplace_back([this, screenX, screenY]() {
+        if (!m_tempEyedropperActive) return;
+        pickColorAt(screenX, screenY);
+    });
+}
+
+void ChromaEngine::endTempEyedropper() {
+    std::lock_guard<std::mutex> lock(m_cmdMutex);
+    m_commands.emplace_back([this]() {
+        m_tempEyedropperActive = false;
+        std::lock_guard<std::mutex> pickLock(m_pickMutex);
+        m_loupeActive = false;
+        bumpVersion();
+    });
+}
+
 void ChromaEngine::panBy(float dx, float dy) {
     std::lock_guard<std::mutex> lock(m_cmdMutex);
     m_commands.emplace_back([this, dx, dy]() {
@@ -1391,6 +1518,54 @@ void ChromaEngine::zoomAt(float scaleFactor, float pivotScreenX, float pivotScre
     });
 }
 
+void ChromaEngine::rotateBy(float deltaRad, float pivotScreenX, float pivotScreenY) {
+    std::lock_guard<std::mutex> lock(m_cmdMutex);
+    m_commands.emplace_back([this, deltaRad, pivotScreenX, pivotScreenY]() {
+        constexpr float kPi = 3.14159265358979323846f;
+        float vx = static_cast<float>(m_viewportW) * 0.5f;
+        float vy = static_cast<float>(m_viewportH) * 0.5f;
+        float rx = (pivotScreenX - vx) - m_panX;
+        float ry = (pivotScreenY - vy) - m_panY;
+        float cs = std::cos(deltaRad);
+        float sn = std::sin(deltaRad);
+        float rotX = rx * cs - ry * sn;
+        float rotY = rx * sn + ry * cs;
+        m_panX = (pivotScreenX - vx) - rotX;
+        m_panY = (pivotScreenY - vy) - rotY;
+        float next = std::fmod(m_rotation + deltaRad, 2.0f * kPi);
+        if (next > kPi) next -= 2.0f * kPi;
+        if (next < -kPi) next += 2.0f * kPi;
+        m_rotation = next;
+        publishStateSnapshot();
+    });
+}
+
+void ChromaEngine::setRotation(float angleRad) {
+    std::lock_guard<std::mutex> lock(m_cmdMutex);
+    m_commands.emplace_back([this, angleRad]() {
+        constexpr float kPi = 3.14159265358979323846f;
+        float next = std::fmod(angleRad, 2.0f * kPi);
+        if (next > kPi) next -= 2.0f * kPi;
+        if (next < -kPi) next += 2.0f * kPi;
+        m_rotation = next;
+        publishStateSnapshot();
+    });
+}
+
+void ChromaEngine::resetRotation() {
+    std::lock_guard<std::mutex> lock(m_cmdMutex);
+    m_commands.emplace_back([this]() {
+        float cs = std::cos(-m_rotation);
+        float sn = std::sin(-m_rotation);
+        float px = m_panX * cs - m_panY * sn;
+        float py = m_panX * sn + m_panY * cs;
+        m_panX = px;
+        m_panY = py;
+        m_rotation = 0.0f;
+        publishStateSnapshot();
+    });
+}
+
 void ChromaEngine::fitToView() {
     float padW = std::max(64.0f, static_cast<float>(m_viewportW) - 48.0f);
     float padH = std::max(64.0f, static_cast<float>(m_viewportH) - 180.0f);
@@ -1399,6 +1574,7 @@ void ChromaEngine::fitToView() {
     m_zoom = std::clamp(std::min(zx, zy), 0.15f, 4.0f);
     m_panX = 0.0f;
     m_panY = 0.0f;
+    m_rotation = 0.0f;
     publishStateSnapshot();
 }
 
@@ -1475,6 +1651,7 @@ void ChromaEngine::addLayer(const std::string& name) {
         }
         m_activeLayerId = l.id;
         m_compositeDirty = true;
+        m_layerThumbsDirty = true;
         finishStructuralUndo(std::move(u));
     });
 }
@@ -1500,6 +1677,7 @@ void ChromaEngine::duplicateLayer(int layerId) {
         m_layers.insert(m_layers.begin() + idx + 1, copy);
         m_activeLayerId = copy.id;
         m_compositeDirty = true;
+        m_layerThumbsDirty = true;
         finishStructuralUndo(std::move(u));
     });
 }
@@ -1518,6 +1696,7 @@ void ChromaEngine::deleteLayer(int layerId) {
         int newIdx = std::clamp(idx - 1, 0, static_cast<int>(m_layers.size()) - 1);
         m_activeLayerId = m_layers[newIdx].id;
         m_compositeDirty = true;
+        m_layerThumbsDirty = true;
         finishStructuralUndo(std::move(u));
     });
 }
@@ -1671,6 +1850,7 @@ void ChromaEngine::clearLayer(int layerId) {
 
         clearFbo(l->fbo, 0.0f, 0.0f, 0.0f, 0.0f);
         m_compositeDirty = true;
+        m_layerThumbsDirty = true;
         if (!entry.tiles.empty()) {
             pushUndoEntry(std::move(entry));
         } else {
@@ -1711,6 +1891,7 @@ void ChromaEngine::mergeLayerDown(int layerId) {
         m_layers.erase(m_layers.begin() + idx);
         m_activeLayerId = bottom.id;
         m_compositeDirty = true;
+        m_layerThumbsDirty = true;
         finishStructuralUndo(std::move(u));
     });
 }

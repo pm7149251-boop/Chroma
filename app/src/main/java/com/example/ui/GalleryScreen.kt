@@ -12,13 +12,13 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,32 +41,19 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AddPhotoAlternate
-import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.Brush
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.RestoreFromTrash
-import androidx.compose.material.icons.rounded.SelectAll
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Unarchive
+import com.example.ui.theme.StudioIcons
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -82,6 +69,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -118,6 +106,7 @@ fun GalleryScreen(viewModel: CanvasViewModel) {
     val context = LocalContext.current
     var showNewDialog by remember { mutableStateOf(false) }
     var confirmPermanentDelete by remember { mutableStateOf(false) }
+    var singleDeleteTarget by remember { mutableStateOf<ArtworkRecord?>(null) }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -157,7 +146,7 @@ fun GalleryScreen(viewModel: CanvasViewModel) {
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = StudioDesk,
                     shape = RoundedCornerShape(16.dp),
-                    elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(
+                    elevation = FloatingActionButtonDefaults.elevation(
                         defaultElevation = 8.dp,
                         pressedElevation = 10.dp,
                     ),
@@ -166,7 +155,7 @@ fun GalleryScreen(viewModel: CanvasViewModel) {
                         .testTag("fab_draw"),
                     icon = {
                         Icon(
-                            imageVector = Icons.Rounded.Brush,
+                            imageVector = StudioIcons.Brush,
                             contentDescription = stringResource(R.string.action_draw),
                             modifier = Modifier.size(20.dp),
                         )
@@ -205,26 +194,11 @@ fun GalleryScreen(viewModel: CanvasViewModel) {
             }
 
             Column(modifier = Modifier.fillMaxSize()) {
-                // Header or Contextual Multi-Select Action Bar
+                // Header or minimalist Multi-Select Top Bar (Cancel + Counter only)
                 if (state.isMultiSelecting) {
                     MultiSelectTopBar(
                         selectedCount = state.selectedArtworkIds.size,
-                        inTrash = state.galleryFilter == GalleryFilter.TRASH,
-                        inArchive = state.galleryFilter == GalleryFilter.ARCHIVED,
                         onClose = viewModel::clearSelection,
-                        onSelectAll = viewModel::selectAllVisible,
-                        onPin = viewModel::togglePinSelected,
-                        onArchive = viewModel::toggleArchiveSelected,
-                        onDuplicate = viewModel::duplicateSelected,
-                        onShare = { viewModel.shareSelected(context) },
-                        onRestore = viewModel::restoreSelected,
-                        onTrashOrDelete = {
-                            if (state.galleryFilter == GalleryFilter.TRASH) {
-                                confirmPermanentDelete = true
-                            } else {
-                                viewModel.trashSelected()
-                            }
-                        },
                     )
                 } else {
                     Row(
@@ -241,7 +215,7 @@ fun GalleryScreen(viewModel: CanvasViewModel) {
                                     modifier = Modifier.testTag("gallery_back"),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        imageVector = StudioIcons.ArrowBack,
                                         contentDescription = stringResource(R.string.action_back),
                                         tint = StudioText,
                                         modifier = Modifier.size(22.dp),
@@ -260,28 +234,15 @@ fun GalleryScreen(viewModel: CanvasViewModel) {
                             )
                         }
 
-                        // Right-side Import, Archive & Trash buttons on top app bar
+                        // Right-side Archive & Trash buttons on top app bar (Import moved into Draw dialog)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             val inArchive = state.galleryFilter == GalleryFilter.ARCHIVED
                             val inTrash = state.galleryFilter == GalleryFilter.TRASH
-                            if (state.galleryFilter == GalleryFilter.ALL) {
-                                GalleryTopIconButton(
-                                    icon = Icons.Rounded.AddPhotoAlternate,
-                                    contentDescription = stringResource(R.string.action_import),
-                                    active = false,
-                                    tag = "topbar_import",
-                                    onClick = {
-                                        imagePickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
-                                )
-                            }
                             GalleryTopIconButton(
-                                icon = Icons.Rounded.Archive,
+                                icon = StudioIcons.Archive,
                                 contentDescription = stringResource(R.string.filter_archived),
                                 active = inArchive,
                                 tag = "topbar_archive",
@@ -290,7 +251,7 @@ fun GalleryScreen(viewModel: CanvasViewModel) {
                                 },
                             )
                             GalleryTopIconButton(
-                                icon = Icons.Rounded.Delete,
+                                icon = StudioIcons.Delete,
                                 contentDescription = stringResource(R.string.filter_trash),
                                 active = inTrash,
                                 tag = "topbar_trash",
@@ -317,7 +278,7 @@ fun GalleryScreen(viewModel: CanvasViewModel) {
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Brush,
+                                imageVector = StudioIcons.Brush,
                                 contentDescription = null,
                                 tint = StudioTextMuted.copy(alpha = 0.45f),
                                 modifier = Modifier.size(36.dp),
@@ -339,18 +300,24 @@ fun GalleryScreen(viewModel: CanvasViewModel) {
                             bottom = 110.dp,
                         ),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         val total = visibleItems.size
                         itemsIndexed(visibleItems, key = { _, it -> it.id }) { index, artwork ->
                             val col = index % columns
-                            val isOuterLeft = col == 0
-                            val isOuterRight = (col == columns - 1) || (index == total - 1)
+                            val hasLeft = col > 0
+                            val hasRight = (col < columns - 1) && (index + 1 < total)
+                            val hasTop = index - columns >= 0
+                            val hasBottom = index + columns < total
+
                             ArtworkCard(
                                 artwork = artwork,
-                                isOuterLeft = isOuterLeft,
-                                isOuterRight = isOuterRight,
+                                hasLeft = hasLeft,
+                                hasRight = hasRight,
+                                hasTop = hasTop,
+                                hasBottom = hasBottom,
+                                inTrash = state.galleryFilter == GalleryFilter.TRASH,
                                 selected = artwork.id in state.selectedArtworkIds,
                                 multiSelectActive = state.isMultiSelecting,
                                 onClick = {
@@ -363,11 +330,44 @@ fun GalleryScreen(viewModel: CanvasViewModel) {
                                 onLongClick = {
                                     viewModel.toggleArtworkSelection(artwork.id)
                                 },
+                                onPin = { viewModel.togglePinArtwork(artwork.id) },
+                                onDuplicate = { viewModel.duplicateArtwork(artwork) },
+                                onShare = { viewModel.shareArtwork(context, artwork) },
+                                onArchive = { viewModel.toggleArchiveArtwork(artwork.id) },
+                                onTrash = { viewModel.trashArtwork(artwork.id) },
+                                onRestore = { viewModel.restoreArtwork(artwork.id) },
+                                onDeleteForever = { singleDeleteTarget = artwork },
                                 modifier = Modifier.animateItem(),
                             )
                         }
                     }
                 }
+            }
+
+            // Floating bottom toolbar during multi-select (Share, Archive, Trash)
+            AnimatedVisibility(
+                visible = state.isMultiSelecting,
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                MultiSelectBottomBar(
+                    inTrash = state.galleryFilter == GalleryFilter.TRASH,
+                    inArchive = state.galleryFilter == GalleryFilter.ARCHIVED,
+                    onShare = { viewModel.shareSelected(context) },
+                    onArchive = viewModel::toggleArchiveSelected,
+                    onRestore = viewModel::restoreSelected,
+                    onTrashOrDelete = {
+                        if (state.galleryFilter == GalleryFilter.TRASH) {
+                            confirmPermanentDelete = true
+                        } else {
+                            viewModel.trashSelected()
+                        }
+                    },
+                )
             }
         }
     }
@@ -379,13 +379,19 @@ fun GalleryScreen(viewModel: CanvasViewModel) {
                 viewModel.createAndOpenArtwork(name, w, h, bgTransparent)
             },
             onDismiss = { showNewDialog = false },
+            onImport = {
+                showNewDialog = false
+                imagePickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
         )
     }
 
     if (confirmPermanentDelete) {
         ChromaDialog(
             title = stringResource(R.string.action_delete_forever),
-            icon = Icons.Rounded.DeleteForever,
+            icon = StudioIcons.DeleteForever,
             destructive = true,
             onDismiss = { confirmPermanentDelete = false },
             confirmLabel = stringResource(R.string.action_delete_forever),
@@ -403,11 +409,32 @@ fun GalleryScreen(viewModel: CanvasViewModel) {
             )
         }
     }
+
+    singleDeleteTarget?.let { target ->
+        ChromaDialog(
+            title = stringResource(R.string.action_delete_forever),
+            icon = StudioIcons.DeleteForever,
+            destructive = true,
+            onDismiss = { singleDeleteTarget = null },
+            confirmLabel = stringResource(R.string.action_delete_forever),
+            confirmTag = "confirm_single_delete",
+            onConfirm = {
+                singleDeleteTarget = null
+                viewModel.deleteArtworkPermanently(target.id)
+            },
+        ) {
+            Text(
+                text = target.name,
+                color = StudioTextMuted,
+                fontSize = 14.sp,
+            )
+        }
+    }
 }
 
 @Composable
 private fun GalleryTopIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     contentDescription: String,
     active: Boolean,
     tag: String,
@@ -441,75 +468,130 @@ private fun GalleryTopIconButton(
 @Composable
 private fun MultiSelectTopBar(
     selectedCount: Int,
+    onClose: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = onClose,
+            modifier = Modifier.testTag("sel_close"),
+        ) {
+            Icon(
+                imageVector = StudioIcons.Close,
+                contentDescription = stringResource(R.string.action_cancel),
+                tint = StudioText,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = "$selectedCount",
+            color = StudioText,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.testTag("sel_count"),
+        )
+    }
+}
+
+@Composable
+private fun MultiSelectBottomBar(
     inTrash: Boolean,
     inArchive: Boolean,
-    onClose: () -> Unit,
-    onSelectAll: () -> Unit,
-    onPin: () -> Unit,
-    onArchive: () -> Unit,
-    onDuplicate: () -> Unit,
     onShare: () -> Unit,
+    onArchive: () -> Unit,
     onRestore: () -> Unit,
     onTrashOrDelete: () -> Unit,
 ) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .border(1.dp, StudioBorder, RoundedCornerShape(14.dp)),
-        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.border(1.dp, StudioBorder, RoundedCornerShape(20.dp)),
+        shape = RoundedCornerShape(20.dp),
         color = StudioSurface,
+        shadowElevation = 8.dp,
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            IconButton(onClick = onClose, modifier = Modifier.testTag("sel_close")) {
-                Icon(Icons.Rounded.Close, contentDescription = "Cancel", tint = StudioText, modifier = Modifier.size(20.dp))
-            }
-            Text(
-                text = "$selectedCount",
-                color = StudioText,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-            )
-            Spacer(Modifier.width(8.dp))
-            IconButton(onClick = onSelectAll, modifier = Modifier.testTag("sel_all")) {
-                Icon(Icons.Rounded.SelectAll, contentDescription = stringResource(R.string.action_select_all), tint = StudioText, modifier = Modifier.size(20.dp))
-            }
             if (inTrash) {
-                IconButton(onClick = onRestore, modifier = Modifier.testTag("sel_restore")) {
-                    Icon(Icons.Rounded.RestoreFromTrash, contentDescription = stringResource(R.string.action_restore), tint = StudioText, modifier = Modifier.size(20.dp))
-                }
-                IconButton(onClick = onTrashOrDelete, modifier = Modifier.testTag("sel_delete_forever")) {
-                    Icon(Icons.Rounded.DeleteForever, contentDescription = stringResource(R.string.action_delete_forever), tint = StudioDanger, modifier = Modifier.size(20.dp))
-                }
+                SelectionBottomAction(
+                    icon = StudioIcons.RestoreFromTrash,
+                    label = stringResource(R.string.action_restore),
+                    tint = StudioText,
+                    tag = "sel_restore",
+                    onClick = onRestore,
+                )
+                SelectionBottomAction(
+                    icon = StudioIcons.DeleteForever,
+                    label = stringResource(R.string.action_delete_forever),
+                    tint = StudioDanger,
+                    tag = "sel_delete_forever",
+                    onClick = onTrashOrDelete,
+                )
             } else {
-                IconButton(onClick = onPin, modifier = Modifier.testTag("sel_pin")) {
-                    Icon(Icons.Rounded.PushPin, contentDescription = stringResource(R.string.action_pin), tint = StudioText, modifier = Modifier.size(19.dp))
-                }
-                IconButton(onClick = onArchive, modifier = Modifier.testTag("sel_archive")) {
-                    Icon(
-                        imageVector = if (inArchive) Icons.Rounded.Unarchive else Icons.Rounded.Archive,
-                        contentDescription = stringResource(if (inArchive) R.string.action_unarchive else R.string.action_archive),
-                        tint = StudioText,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(onClick = onDuplicate, modifier = Modifier.testTag("sel_duplicate")) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.action_duplicate), tint = StudioText, modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = onShare, modifier = Modifier.testTag("sel_share")) {
-                    Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.action_share), tint = StudioText, modifier = Modifier.size(19.dp))
-                }
-                IconButton(onClick = onTrashOrDelete, modifier = Modifier.testTag("sel_trash")) {
-                    Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.action_trash), tint = StudioDanger, modifier = Modifier.size(20.dp))
-                }
+                SelectionBottomAction(
+                    icon = StudioIcons.Share,
+                    label = stringResource(R.string.action_share),
+                    tint = StudioText,
+                    tag = "sel_share",
+                    onClick = onShare,
+                )
+                SelectionBottomAction(
+                    icon = if (inArchive) StudioIcons.Unarchive else StudioIcons.Archive,
+                    label = stringResource(if (inArchive) R.string.action_unarchive else R.string.action_archive),
+                    tint = StudioText,
+                    tag = "sel_archive",
+                    onClick = onArchive,
+                )
+                SelectionBottomAction(
+                    icon = StudioIcons.Delete,
+                    label = stringResource(R.string.action_trash),
+                    tint = StudioDanger,
+                    tag = "sel_trash",
+                    onClick = onTrashOrDelete,
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun SelectionBottomAction(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        color = Color.Transparent,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.testTag(tag),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = label,
+                color = tint,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            )
         }
     }
 }
@@ -518,14 +600,26 @@ private fun MultiSelectTopBar(
 @Composable
 private fun ArtworkCard(
     artwork: ArtworkRecord,
-    isOuterLeft: Boolean,
-    isOuterRight: Boolean,
+    hasLeft: Boolean,
+    hasRight: Boolean,
+    hasTop: Boolean,
+    hasBottom: Boolean,
+    inTrash: Boolean,
     selected: Boolean,
     multiSelectActive: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onPin: () -> Unit,
+    onDuplicate: () -> Unit,
+    onShare: () -> Unit,
+    onArchive: () -> Unit,
+    onTrash: () -> Unit,
+    onRestore: () -> Unit,
+    onDeleteForever: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
     val thumb by produceState<ImageBitmap?>(initialValue = null, artwork.thumbPath, artwork.updatedAt) {
         value = withContext(Dispatchers.IO) {
             val file = File(artwork.thumbPath)
@@ -536,21 +630,47 @@ private fun ArtworkCard(
     }
 
     val cornerSpring = spring<androidx.compose.ui.unit.Dp>(stiffness = Spring.StiffnessMediumLow)
-    val startCorner by animateDpAsState(
-        targetValue = if (isOuterLeft) 26.dp else 8.dp,
+    val topStart by animateDpAsState(
+        targetValue = when {
+            !hasLeft && !hasTop -> 26.dp
+            !hasLeft -> 20.dp
+            else -> 8.dp
+        },
         animationSpec = cornerSpring,
-        label = "card_start_corner",
+        label = "card_ts",
     )
-    val endCorner by animateDpAsState(
-        targetValue = if (isOuterRight) 26.dp else 8.dp,
+    val topEnd by animateDpAsState(
+        targetValue = when {
+            !hasRight && !hasTop -> 26.dp
+            !hasRight -> 20.dp
+            else -> 8.dp
+        },
         animationSpec = cornerSpring,
-        label = "card_end_corner",
+        label = "card_te",
+    )
+    val bottomStart by animateDpAsState(
+        targetValue = when {
+            !hasLeft && !hasBottom -> 26.dp
+            !hasLeft -> 20.dp
+            else -> 8.dp
+        },
+        animationSpec = cornerSpring,
+        label = "card_bs",
+    )
+    val bottomEnd by animateDpAsState(
+        targetValue = when {
+            !hasRight && !hasBottom -> 26.dp
+            !hasRight -> 20.dp
+            else -> 8.dp
+        },
+        animationSpec = cornerSpring,
+        label = "card_be",
     )
     val cardShape = RoundedCornerShape(
-        topStart = startCorner,
-        bottomStart = startCorner,
-        topEnd = endCorner,
-        bottomEnd = endCorner,
+        topStart = topStart,
+        topEnd = topEnd,
+        bottomStart = bottomStart,
+        bottomEnd = bottomEnd,
     )
 
     Column(
@@ -587,7 +707,7 @@ private fun ArtworkCard(
             if (artwork.pinned && !multiSelectActive) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
+                        .align(Alignment.TopStart)
                         .padding(10.dp)
                         .size(24.dp)
                         .clip(CircleShape)
@@ -595,11 +715,138 @@ private fun ArtworkCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PushPin,
-                        contentDescription = "Pinned",
+                        imageVector = StudioIcons.PushPin,
+                        contentDescription = stringResource(R.string.filter_pinned),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(13.dp),
                     )
+                }
+            }
+
+            if (!multiSelectActive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(2.dp),
+                ) {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.testTag("artwork_more_${artwork.id}"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(StudioSurface.copy(alpha = 0.85f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = StudioIcons.MoreVert,
+                                contentDescription = stringResource(R.string.action_menu),
+                                tint = StudioText,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        modifier = Modifier.background(Color(0xFF24242A)),
+                    ) {
+                        if (inTrash) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_restore), color = StudioText, fontSize = 13.sp) },
+                                leadingIcon = { Icon(StudioIcons.RestoreFromTrash, null, tint = StudioTextMuted, modifier = Modifier.size(18.dp)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onRestore()
+                                },
+                                modifier = Modifier.testTag("card_restore_${artwork.id}"),
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_delete_forever), color = StudioDanger, fontSize = 13.sp) },
+                                leadingIcon = { Icon(StudioIcons.DeleteForever, null, tint = StudioDanger, modifier = Modifier.size(18.dp)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onDeleteForever()
+                                },
+                                modifier = Modifier.testTag("card_delete_${artwork.id}"),
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(if (artwork.pinned) R.string.action_unpin else R.string.action_pin),
+                                        color = StudioText,
+                                        fontSize = 13.sp,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = StudioIcons.PushPin,
+                                        contentDescription = null,
+                                        tint = if (artwork.pinned) MaterialTheme.colorScheme.primary else StudioTextMuted,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onPin()
+                                },
+                                modifier = Modifier.testTag("card_pin_${artwork.id}"),
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_duplicate), color = StudioText, fontSize = 13.sp) },
+                                leadingIcon = { Icon(StudioIcons.ContentCopy, null, tint = StudioTextMuted, modifier = Modifier.size(18.dp)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onDuplicate()
+                                },
+                                modifier = Modifier.testTag("card_duplicate_${artwork.id}"),
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_share), color = StudioText, fontSize = 13.sp) },
+                                leadingIcon = { Icon(StudioIcons.Share, null, tint = StudioTextMuted, modifier = Modifier.size(18.dp)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onShare()
+                                },
+                                modifier = Modifier.testTag("card_share_${artwork.id}"),
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(if (artwork.archived) R.string.action_unarchive else R.string.action_archive),
+                                        color = StudioText,
+                                        fontSize = 13.sp,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (artwork.archived) StudioIcons.Unarchive else StudioIcons.Archive,
+                                        contentDescription = null,
+                                        tint = StudioTextMuted,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onArchive()
+                                },
+                                modifier = Modifier.testTag("card_archive_${artwork.id}"),
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_trash), color = StudioDanger, fontSize = 13.sp) },
+                                leadingIcon = { Icon(StudioIcons.Delete, null, tint = StudioDanger, modifier = Modifier.size(18.dp)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onTrash()
+                                },
+                                modifier = Modifier.testTag("card_trash_${artwork.id}"),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -621,7 +868,7 @@ private fun ArtworkCard(
                 ) {
                     if (selected) {
                         Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
+                            imageVector = StudioIcons.CheckCircle,
                             contentDescription = "Selected",
                             tint = StudioDesk,
                             modifier = Modifier.size(18.dp),
